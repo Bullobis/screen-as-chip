@@ -45,7 +45,7 @@ public class MainActivity extends Activity {
     static final int[] CELLS = {1, 2, 4, 6, 8, 12};
     static final int[] HOLDS = {250, 450, 800};
     static final int[] BITS = {8, 16, 24};
-    static final int REQ_PICK = 1001, REQ_PICK_VIDEO = 1002;
+    static final int REQ_PICK = 1001, REQ_PICK_VIDEO = 1002, REQ_WRITE_PERM = 1003;
 
     final Handler ui = new Handler(Looper.getMainLooper());
 
@@ -78,7 +78,7 @@ public class MainActivity extends Activity {
     long compA = 0, compB = 0;
 
     // 视频导出 / 导入（v1.2）
-    boolean videoBusy = false;
+    boolean videoBusy = false, writePermAsked = false;
     TextView recvStatus;
     Button exportBtn;
 
@@ -289,7 +289,7 @@ public class MainActivity extends Activity {
 
     private View buildFilePanel() {
         LinearLayout p = vbox();
-        p.addView(tv("① 选一个小文件，App 把它切成多帧、每帧做 Reed-Solomon 纠错，再按屏幕原生像素画成白框像素网格。\n② 全屏循环播放；另一台手机用本 App 的「接收」页（或电脑上的 phone_receiver.py）对着屏幕拍照/录像即可读回，接收端自动识别网格尺寸。\n③ 也可以把像素帧直接导出成 H.264 MP4 视频（发给别人 / 存下来），之后在「接收」页“从视频文件解析”把文件原样解回来。", 12, C_SUB));
+        p.addView(tv("① 选一个文件（≤24 MB 预读）：App 先自动做 DEFLATE 压缩（文本/代码/JSON 常能压到 1/3 以下，压不小就原样），再切成多帧、每帧做 Reed-Solomon 纠错，按屏幕原生像素画成白框像素网格；当前格子装不下会自动调小格子。\n② 全屏循环播放；另一台手机用本 App 的「接收」页（或电脑上的 phone_receiver.py）对着屏幕拍照/录像即可读回，接收端自动识别网格尺寸。\n③ 也可以把像素帧直接导出成 H.264 MP4 视频（发给别人 / 存下来），之后在「接收」页“从视频文件解析”把文件原样解回来。", 12, C_SUB));
 
         Button pick = btn("① 选择文件（本机存储）", false);
         pick.setOnClickListener(new View.OnClickListener() {
@@ -538,11 +538,16 @@ public class MainActivity extends Activity {
                 + "· 结论：想“把每个 LED 都用上”就用 1 px/格，但只有 50MP 高像素 + 很近 + 很锐才读得回；日常最实用的是 2~8 px。\n\n"
                 + "【计算模式】\n"
                 + "元胞自动机加法器：24 位加法 = 24 个节拍 = 24 帧；60 Hz 下约 2.5 次/秒。\n\n"
+                + "【文件压缩与自动选格（v1.3）】\n"
+                + "· 选文件后 App 自动用 raw DEFLATE（RFC 1951，与 Python zlib -15 一致）压缩；压缩后能小 12 字节以上才用，否则原样存（SC1 旧格式）。\n"
+                + "· 压缩后的清单格式叫 SC2：\"SC2\\0\" + u16 名长 + 名字 + u32 原始长 + sha256(原始数据) + u8 方法(0 原样/1 DEFLATE) + u32 载荷长 + 载荷；sha256 永远对原始文件校验，解压后比对。新接收端（v1.3 / Python）两种头都认；旧接收端只认 SC1（未压缩）——所以压不动的文件仍能被 v1.0~v1.2 读。\n"
+                + "· 当前格子装不下会自动往下调小格子（容量变大）直到 1 px；还装不下才报错。预读上限 24 MB。\n"
+                + "· 实测压缩比：35 KB 中文文本 35,400→254 字节（0.7%）；12 KB JSON 12,290→978 字节；35 KB PNG 35,317→29,454 字节（PNG 本身已压缩，省 16.6%）；5 KB 随机数据压不动保持原样。\n\n"
                 + "【视频导出 / 导入解析（v1.2）】\n"
-                + "· 导出：在「文件」页点“导出成 MP4 视频”。App 把像素帧按视频尺寸（屏幕尺寸向下对齐 16，并自动适配本机 H.264 编码器支持的尺寸/颜色格式）重算几何（cols/rows/cell 都写进帧头），逐帧渲染后经 MediaCodec 编成 H.264 / yuv420p / 每 1 秒一个关键帧，存到 Android/data/com.screenchip.app/files/Movies/ScreenChip/<名字>.mp4。10 fps，每张屏幕帧重复 3 次 = 停留 300 ms；码率约 6 bit/像素/秒（1920×1080@10fps 约 12 Mbps）。\n"
+                + "· 导出：在「文件」页点“导出成 MP4 视频”。App 把像素帧按视频尺寸（屏幕尺寸向下对齐 16，并自动适配本机 H.264 编码器支持的尺寸/颜色格式）重算几何（cols/rows/cell 都写进帧头），逐帧渲染后经 MediaCodec 编成 H.264 / yuv420p / 每 1 秒一个关键帧；成品会同时放进系统「相册 / 视频」（Android 10+ 用 MediaStore 写入 Movies/ScreenChip/<名字>.mp4，不需要权限；Android 7~9 写公共目录 Movies/ScreenChip 并通知相册扫描），应用目录 Android/data/com.screenchip.app/files/Movies/ScreenChip/ 里也留一份副本。10 fps，每张屏幕帧重复 3 次 = 停留 300 ms；码率约 6 bit/像素/秒（1920×1080@10fps 约 12 Mbps）。\n"
                 + "· 导入：「接收」页点“从视频文件解析”，用系统选择器选 MP4/录屏/拍屏视频。MediaMetadataRetriever 每 100 ms 取一帧（按旋转元数据纠正方向）→ 灰度 → 指纹去重 → CamDecoder（与相机解码同一份：Otsu、PCA 亚像素四角、单应性拉正、盲同步、逐格采样、RS 纠错）→ 收齐 n 帧 → FrameCodec.assemble + SHA-256 → 写到 Download/ScreenChip/。\n"
                 + "· 实测（桌面用 ffmpeg libx264 做同样的 H.264 MP4，再用 App 同一份 CamDecoder 解析）：1920×1080、cell=4 px（每帧 11.6 KB）在 3 / 8 / 20 Mbps 下都能完整还原；cell=2 px 在 8 / 20 Mbps 通过；cell=1 px 因每格只有 1 像素，8 Mbps 已糊到解不出、20 Mbps 勉强通过——导出视频建议用 2 px 或 4 px 格。\n\n"
-                + "ScreenChip 1.2 · 纯本地离线运行 · 不上传任何数据 · 仅「接收」页需要相机权限（文件/视频通过系统选择器授权读取）");
+                + "ScreenChip 1.4 · 纯本地离线运行 · 不上传任何数据 · 仅「接收」页需要相机权限（文件/视频通过系统选择器授权读取）");
         sv.addView(t);
         return sv;
     }
@@ -632,12 +637,20 @@ public class MainActivity extends Activity {
             ByteArrayOutputStream bo = new ByteArrayOutputStream();
             byte[] buf = new byte[8192];
             int n, total = 0;
+            boolean tooBig = false;
             while ((n = in.read(buf)) > 0) {
                 total += n;
-                if (total > 5 * 1024 * 1024) break;     // 5 MB 硬上限（1 px 格 16 帧最多装 ~4.1 MB），防内存爆
+                if (total > 24 * 1024 * 1024) {         // 24 MB 预读上限，防内存爆（实际能装多少由压缩后大小 + 16 帧容量决定）
+                    tooBig = true;
+                    break;
+                }
                 bo.write(buf, 0, n);
             }
             in.close();
+            if (tooBig) {
+                toast("文件超过 24 MB 预读上限，请选更小的文件");
+                return;
+            }
             pendingName = name;
             pendingData = bo.toByteArray();
             updatePendingInfo();
@@ -646,40 +659,56 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 刷新“待发送文件”的信息：帧数、容量上限、SHA-256 前 16 位、预计时长。 */
+    /** 刷新“待发送文件”的信息：压缩结果、自动选格、帧数、SHA-256 前 16 位、预计时长。 */
     private void updatePendingInfo() {
         if (fileInfo == null) return;
-        FrameCodec.Geom g = geomFor(fullW, canvasH(), cellPref);
         if (pendingData == null) {
             fileInfo.setText("还没有选择文件。");
             if (textInfo != null) textInfo.setText("");
             return;
         }
         String h = hex16(FrameCodec.sha256(pendingData));
-        String base = "文件：" + pendingName + "  ·  " + pendingData.length + " 字节  ·  sha256:" + h;
-        if (g == null) {
-            fileInfo.setText(base + "\n当前屏幕放不下网格。");
-            return;
-        }
-        int max = FrameCodec.maxDataBytes(pendingName, g);
+        String base = "文件：" + pendingName + "  ·  原始 " + pendingData.length + " 字节  ·  sha256:" + h;
+        // 自动压缩（DEFLATE；压不小就原样）
+        FrameCodec.Packed pk = FrameCodec.packPayload(pendingName, pendingData);
+        String compLine = pk.method == 1
+                ? "\n→ 已自动压缩（DEFLATE）：" + pk.rawBytes + " → " + pk.packedBytes + " 字节（省 "
+                + (100 - pk.packedBytes * 100L / Math.max(1, pk.rawBytes)) + "%），校验仍按原始数据 SHA-256"
+                : "\n→ 未压缩（DEFLATE 压不小，已压缩过的图片/视频/压缩包属正常），原样存储";
+        // 自动挑格子：先按当前设置，装不下就逐档调小（容量变大）直到 1 px
         FrameCodec.Encoded enc = null;
         String err = null;
-        try {
-            enc = FrameCodec.encode(pendingName, pendingData, g);
-        } catch (Exception e) {
-            err = e.getMessage();
+        for (int c = cellPref; c >= 1; c--) {
+            FrameCodec.Geom gg;
+            try {
+                gg = new FrameCodec.Geom(fullW, canvasH(), c);
+            } catch (Exception e) {
+                continue;
+            }
+            try {
+                enc = FrameCodec.encodePayload(pendingName, pendingData, pk.payload, gg);
+                break;
+            } catch (Exception e) {
+                err = e.getMessage();
+            }
         }
         if (enc == null) {
-            fileInfo.setText(base + "\n✗ " + (err != null ? err : "超出容量") + "\n（把格子调小或缩短文字可提高每帧容量；把格子调大更易拍清）");
-            if (textInfo != null) textInfo.setText("文字 " + pendingData.length + " 字节，超过当前格子下的上限（" + g.kData + " B/帧 × 16 帧）");
+            fileInfo.setText(base + compLine + "\n✗ " + (err != null ? err : "超出容量")
+                    + "\n（已压缩过仍装不下：请换更小的文件；把格子调小可增大每帧容量）");
+            if (textInfo != null) textInfo.setText("文字 " + pendingData.length + " 字节（压缩后 " + pk.packedBytes + " 字节）仍然过大，超出 1 px 格 16 帧的上限");
             return;
         }
+        FrameCodec.Geom g = enc.geom;
         int n = enc.coded.size();
         float secs = n * holdMs / 1000f;
-        String s = base + "\n→ 共 " + n + " 帧 · 每帧 " + g.kData + " B 有效载荷 · 格子 " + g.cell + " px（" + g.cols + "×" + g.rows + " 格）· 播放一轮约 " + String.format(Locale.US, "%.1f", secs) + " s（每帧停 " + holdMs + " ms）";
+        String note = g.cell < cellPref
+                ? "\n⚠ 当前 " + cellPref + " px 格装不下，已自动降为 " + g.cell + " px 格（点上方格子可手动改）" : "";
+        String s = base + compLine + "\n→ 共 " + n + " 帧 · 每帧 " + g.kData + " B 有效载荷 · 格子 " + g.cell + " px（" + g.cols + "×" + g.rows
+                + " 格）· 全屏播放一轮约 " + String.format(Locale.US, "%.1f", secs) + " s（全屏每帧停 " + holdMs + " ms）" + note;
         fileInfo.setText(s);
         if (textInfo != null) {
-            textInfo.setText("文字 " + pendingData.length + " 字节 → " + n + " 帧（格子 " + g.cell + " px，每帧 " + g.kData + " B）");
+            textInfo.setText("文字 " + pendingData.length + " 字节 → 压缩后 " + pk.packedBytes + " 字节 → " + n + " 帧（格子 " + g.cell
+                    + " px，每帧 " + g.kData + " B）" + (pk.method == 1 ? " · 已 DEFLATE 压缩" : " · 未压缩"));
         }
     }
 
@@ -687,6 +716,16 @@ public class MainActivity extends Activity {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < 8 && i < d.length; i++) sb.append(String.format(Locale.US, "%02x", d[i] & 0xff));
         return sb.toString();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_WRITE_PERM) {
+            boolean granted = grantResults.length > 0 && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            if (!granted) toast("未给存储权限：视频只能存到应用目录，相册里看不到");
+            startExportVideo();
+        }
     }
 
     // ============================================================ 视频导出 / 导入解析（v1.2）
@@ -698,6 +737,14 @@ public class MainActivity extends Activity {
         }
         if (pendingData == null) {
             toast("先选择文件，或在“文字”页输入内容");
+            return;
+        }
+        // Android 7~9 写公共相册目录需要存储权限；Android 10+ 走 MediaStore 不需要任何权限
+        if (Build.VERSION.SDK_INT < 29
+                && checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                && !writePermAsked) {
+            writePermAsked = true;
+            requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQ_WRITE_PERM);
             return;
         }
         final String name = pendingName;
@@ -725,10 +772,13 @@ public class MainActivity extends Activity {
                         public void run() {
                             videoBusy = false;
                             exportBtn.setEnabled(true);
-                            String s = "✓ 视频已导出：" + r.file.getName() + "　" + r.width + "×" + r.height + " px · " + r.fps + " fps · H.264\n"
+                            String s = "✓ 视频已导出并保存到相册：" + r.file.getName() + "　" + r.width + "×" + r.height + " px · " + r.fps + " fps · H.264\n"
                                     + "· 几何：格子 " + r.cell + " px · 网格 " + r.cols + "×" + r.rows + " · " + r.frames + " 帧 × 每帧重复 " + r.repeat + " 次（停留 " + (1000 / r.fps * r.repeat) + " ms）\n"
                                     + "· 文件 " + String.format(Locale.US, "%.0f", r.mp4Bytes / 1024.0) + " KB · 编码器 " + r.codec + " · 用时 " + secs + " s\n"
-                                    + "路径：" + r.file.getAbsolutePath() + "\n"
+                                    + (r.galleryUri != null
+                                        ? "· 相册位置：" + r.galleryName + "（打开系统「相册 / 图库」→ 视频，或「文件管理」→ Movies/ScreenChip 即可看到）\n"
+                                        : "· ⚠ 未能发布到相册（" + (Build.VERSION.SDK_INT < 29 && checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED ? "没有存储权限" : "系统写入失败") + "），只留在应用目录：\n")
+                                    + "· 应用目录副本：" + r.file.getAbsolutePath() + "\n"
                                     + "→ 到「接收」页点“从视频文件解析”选这个 MP4（或拷到别的设备再解析）即可还原原文件。"
                                     + (r.cell == 1 ? "\n提示：1 px 格在 H.264 压缩下很容易糊（实测 8 Mbps 会失败，≥20 Mbps 才稳）；导入失败请改用 2 px 或 4 px 格重新导出。" : "");
                             fileInfo.setText(s);
@@ -860,11 +910,15 @@ public class MainActivity extends Activity {
         }
         FrameCodec.Encoded enc;
         try {
-            enc = FrameCodec.encode(pendingName, pendingData, g);
+            enc = FrameCodec.encodeAuto(pendingName, pendingData, w, h, g.cell);   // 装不下会自动降格 + 已含 DEFLATE 压缩
         } catch (Exception e) {
             toast(e.getMessage());
             stopPlay();
             return;
+        }
+        g = enc.geom;
+        if (g.cell != cellPref) {
+            toast(cellPref + "px 格装不下这个文件，已自动改用 " + g.cell + " px 格");
         }
         playEnc = enc;
         playIdx = 0;

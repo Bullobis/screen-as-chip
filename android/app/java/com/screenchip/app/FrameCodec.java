@@ -84,27 +84,133 @@ public final class FrameCodec {
         return (int) c.getValue();
     }
 
-    /** 打包文件清单：与 manifest.pack 一致。 */
-    public static byte[] packManifest(String name, byte[] data) {
+    /** 清单/载荷打包信息（压缩选择结果）。 */
+    public static final class Packed {
+        public final byte[] payload;      // 整个清单 blob（SC1 或 SC2）
+        public final int method;          // 0=原样(SC1) 1=DEFLATE(SC2)
+        public final int rawBytes;        // 原始文件字节数
+        public final int packedBytes;     // 压缩后的载荷字节数（method=0 时等于 rawBytes）
+
+        Packed(byte[] payload, int method, int rawBytes, int packedBytes) {
+            this.payload = payload;
+            this.method = method;
+            this.rawBytes = rawBytes;
+            this.packedBytes = packedBytes;
+        }
+    }
+
+    public static byte[] deflateRaw(byte[] data) {
+        java.util.zip.Deflater d = new java.util.zip.Deflater(java.util.zip.Deflater.BEST_COMPRESSION, true);
+        try {
+            d.setInput(data);
+            d.finish();
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(Math.max(64, data.length / 2 + 16));
+            byte[] buf = new byte[65536];
+            while (!d.finished()) {
+                int n = d.deflate(buf);
+                if (n > 0) bo.write(buf, 0, n);
+                else if (d.needsInput()) break;
+            }
+            return bo.toByteArray();
+        } finally {
+            d.end();
+        }
+    }
+
+    /** raw DEFLATE（RFC 1951，无 zlib 头，与 Python zlib.compressobj(9, DEFLATED, -15) 对应）。 */
+    public static byte[] inflateRaw(byte[] src, int off, int len, int expectedLen) {
+        if (expectedLen < 0 || expectedLen > (64 << 20) || len < 0 || off < 0 || off + len > src.length) return null;
+        java.util.zip.Inflater inf = new java.util.zip.Inflater(true);
+        try {
+            inf.setInput(src, off, len);
+            byte[] out = new byte[expectedLen];
+            int total = 0;
+            while (total < expectedLen) {
+                int n = inf.inflate(out, total, expectedLen - total);
+                if (n == 0 && (inf.needsInput() || inf.needsDictionary() || inf.finished())) break;
+                total += n;
+            }
+            // 解出的长度必须正好等于原始长度；内容对不对由外层 sha256 校验兜底
+            return total == expectedLen ? out : null;
+        } catch (Exception e) {
+            return null;
+        } finally {
+            inf.end();
+        }
+    }
+
+    private static void putU16(byte[] out, int p, int v) {
+        out[p] = (byte) (v & 0xff);
+        out[p + 1] = (byte) ((v >> 8) & 0xff);
+    }
+
+    private static void putU32(byte[] out, int p, int v) {
+        out[p] = (byte) (v & 0xff);
+        out[p + 1] = (byte) ((v >> 8) & 0xff);
+        out[p + 2] = (byte) ((v >> 16) & 0xff);
+        out[p + 3] = (byte) ((v >>> 24) & 0xff);
+    }
+
+    /**
+     * 打包文件清单（与 manifest.pack 行为一致）：
+     *   · 能压小（DEFLATE 后 + 12 字节仍小于原长）→ SC2 头 + 方法 1 + 原始长度 + 压缩长度 + 压缩数据；
+     *   · 否则 → 旧格式 SC1 原样（与 v1.0~v1.2 接收端兼容）。
+     * sha256 永远对原始数据计算。
+     */
+    public static Packed packPayload(String name, byte[] data) {
         byte[] nb = name.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] sha = sha256(data);
+        byte[] comp = null;
+        if (data.length > 64) {
+            try {
+                comp = deflateRaw(data);
+            } catch (Exception ignored) {
+                comp = null;
+            }
+        }
+        if (comp != null && comp.length + 12 < data.length) {
+            int total = 4 + 2 + nb.length + 4 + 32 + 1 + 4 + comp.length;
+            byte[] out = new byte[total];
+            int p = 0;
+            out[p++] = 'S';
+            out[p++] = 'C';
+            out[p++] = '2';
+            out[p++] = 0;
+            putU16(out, p, nb.length);
+            p += 2;
+            System.arraycopy(nb, 0, out, p, nb.length);
+            p += nb.length;
+            putU32(out, p, data.length);
+            p += 4;
+            System.arraycopy(sha, 0, out, p, 32);
+            p += 32;
+            out[p++] = 1;                                   // method = DEFLATE
+            putU32(out, p, comp.length);
+            p += 4;
+            System.arraycopy(comp, 0, out, p, comp.length);
+            return new Packed(out, 1, data.length, comp.length);
+        }
         byte[] out = new byte[6 + nb.length + 4 + 32 + data.length];
         int p = 0;
         out[p++] = 'S';
         out[p++] = 'C';
         out[p++] = '1';
         out[p++] = 0;
-        out[p++] = (byte) (nb.length & 0xff);
-        out[p++] = (byte) ((nb.length >> 8) & 0xff);
+        putU16(out, p, nb.length);
+        p += 2;
         System.arraycopy(nb, 0, out, p, nb.length);
         p += nb.length;
-        out[p++] = (byte) (data.length & 0xff);
-        out[p++] = (byte) ((data.length >> 8) & 0xff);
-        out[p++] = (byte) ((data.length >> 16) & 0xff);
-        out[p++] = (byte) ((data.length >>> 24) & 0xff);
-        System.arraycopy(sha256(data), 0, out, p, 32);
+        putU32(out, p, data.length);
+        p += 4;
+        System.arraycopy(sha, 0, out, p, 32);
         p += 32;
         System.arraycopy(data, 0, out, p, data.length);
-        return out;
+        return new Packed(out, 0, data.length, data.length);
+    }
+
+    /** 打包文件清单（自动选择是否压缩）；与 manifest.pack 一致。 */
+    public static byte[] packManifest(String name, byte[] data) {
+        return packPayload(name, data).payload;
     }
 
     /** 分帧结果。coded[i] 是第 i 帧的 RS 码字（前 n-1 帧满块，最后一帧按实际数据分块）。 */
@@ -126,10 +232,15 @@ public final class FrameCodec {
 
     /** 打包、切帧、逐帧 RS 编码（等价于 screenlink.encode）。 */
     public static Encoded encode(String name, byte[] data, Geom g) {
-        byte[] payload = packManifest(name, data);
+        return encodePayload(name, data, packManifest(name, data), g);
+    }
+
+    /** 已打包好的清单 blob → 切帧、逐帧 RS 编码。 */
+    public static Encoded encodePayload(String name, byte[] data, byte[] payload, Geom g) {
         int n = (payload.length + g.kData - 1) / g.kData;
         if (n > MAX_FRAMES) throw new IllegalArgumentException("文件太大：这个格子大小下最多 "
-                + maxDataBytes(name, g) + " 字节");
+                + maxDataBytes(name, g) + " 字节（已尝试 DEFLATE 压缩；文本/代码/JSON 等能压到 1/3 以下，"
+                + "已压缩过的图片/视频/压缩包压不动——请直接选更小的文件，或把格子调小）");
         List<byte[]> frames = new ArrayList<>();
         for (int i = 0; i < n; i++) {
             int off = i * g.kData;
@@ -138,6 +249,29 @@ public final class FrameCodec {
             frames.add(RS.encode(Arrays.copyOfRange(payload, off, off + len)));
         }
         return new Encoded(name, g, data.length, payload.length, frames);
+    }
+
+    /**
+     * 自动挑格子：从 cellWanted 往下逐档试（格子越小容量越大），返回第一档装得下的编码。
+     * 都装不下（直到 1 px 格）抛 IllegalArgumentException。
+     */
+    public static Encoded encodeAuto(String name, byte[] data, int w, int h, int cellWanted) {
+        byte[] payload = packManifest(name, data);
+        String last = null;
+        for (int c = Math.max(1, cellWanted); c >= 1; c--) {
+            Geom g;
+            try {
+                g = new Geom(w, h, c);
+            } catch (Exception e) {
+                continue;
+            }
+            try {
+                return encodePayload(name, data, payload, g);
+            } catch (Exception e) {
+                last = e.getMessage();
+            }
+        }
+        throw new IllegalArgumentException(last != null ? last : "屏幕太小，放不下网格");
     }
 
     /** 写 MSB-first 的比特流。 */
@@ -234,11 +368,15 @@ public final class FrameCodec {
         return RS.decode(coded);
     }
 
-    /** 解析并校验清单 blob（"SC1\0"+u16 名长+名(UTF-8)+u32 数据长+sha256(32)+数据）；失败返回 null。 */
+    /**
+     * 解析并校验清单 blob（SC1 原样 / SC2 压缩，见 manifest.py）；sha256 对解出的原始数据校验；失败返回 null。
+     */
     public static Manifest unpackManifest(byte[] blob) {
         try {
             if (blob == null || blob.length < 4 + 2 + 4 + 32) return null;
-            if (blob[0] != 'S' || blob[1] != 'C' || blob[2] != '1' || blob[3] != 0) return null;
+            if (blob[0] != 'S' || blob[1] != 'C' || blob[3] != 0) return null;
+            int ver = blob[2];
+            if (ver != '1' && ver != '2') return null;
             int p = 4;
             int nl = (blob[p] & 0xff) | ((blob[p + 1] & 0xff) << 8);
             p += 2;
@@ -249,8 +387,27 @@ public final class FrameCodec {
             p += 4;
             byte[] sha = Arrays.copyOfRange(blob, p, p + 32);
             p += 32;
-            if (dl < 0 || p + dl > blob.length) return null;
-            byte[] data = Arrays.copyOfRange(blob, p, p + (int) dl);
+            if (dl < 0 || dl > (64 << 20)) return null;
+            byte[] data;
+            if (ver == '1') {
+                if (p + dl > blob.length) return null;
+                data = Arrays.copyOfRange(blob, p, p + (int) dl);
+            } else {
+                if (p + 5 > blob.length) return null;
+                int method = blob[p] & 0xff;
+                long plen = (blob[p + 1] & 0xffL) | ((blob[p + 2] & 0xffL) << 8) | ((blob[p + 3] & 0xffL) << 16) | ((blob[p + 4] & 0xffL) << 24);
+                p += 5;
+                if (plen < 0 || p + plen > blob.length) return null;
+                if (method == 0) {
+                    if (plen < dl) return null;
+                    data = Arrays.copyOfRange(blob, p, p + (int) dl);
+                } else if (method == 1) {
+                    data = inflateRaw(blob, p, (int) plen, (int) dl);
+                    if (data == null) return null;
+                } else {
+                    return null;
+                }
+            }
             if (!Arrays.equals(sha, sha256(data))) return null;
             return new Manifest(name, data);
         } catch (Exception e) {

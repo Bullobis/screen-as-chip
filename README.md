@@ -4,7 +4,7 @@
 
 **这是什么**：一个把“手机屏幕当芯片用——每个 LED 像素 = 1 bit 存储 / 运算”从头到尾跑通并留下可复现数据的开源项目：物理概念核对 → 真实帧缓冲逐位回环 → 相机通道建模 → 屏幕闭环加法器 → 手机录像接收 → 可直接安装的 Android App（`ScreenChip`，含 Camera2 相机扫屏解码）。
 
-- **直接下载 APK**：[`dist/ScreenChip-v1.2.apk`](dist/ScreenChip-v1.2.apk)（约 56 KB，Android 7.0+，自签调试证书，纯离线，仅「接收」页需相机权限）——v1.2 新增 **导出/导入视频（H.264 MP4）并解析还原**，见 [§8.8](#88-视频导出与导入解析v12-新增-videoiojava)
+- **直接下载 APK**：[`dist/ScreenChip-v1.4.apk`](dist/ScreenChip-v1.4.apk)（约 60 KB，Android 7.0+，自签调试证书，纯离线，仅「接收」页需相机权限）——v1.2 视频导出/导入解析（§8.8）；v1.3 **选文件自动 DEFLATE 压缩 + 自动降格**（§8.9）；v1.4 导出视频**发布到系统相册**（§8.8 末）
 - **复现全部实验**：见 [§12 复现](#12-复现)；**构建 APK**：见 [§8.5](#85-apk-里到底装了什么--怎么构建)
 - **许可**：[MIT](LICENSE)
 
@@ -185,11 +185,14 @@
 
 ## 8. Android APK：ScreenChip —— 可以直接装进手机来编“事情”
 
-第二轮交的是 HTML 页 + Python 脚本；这一轮把它做成一个**能直接安装的 Android App**：`dist/ScreenChip-v1.2.apk`（minSdk 24 / Android 7.0+，targetSdk 34，APK Signature Scheme v2+v3 签名，**零第三方依赖、纯离线**；仅「接收」页的相机解码需要相机权限）。
+第二轮交的是 HTML 页 + Python 脚本；这一轮把它做成一个**能直接安装的 Android App**：`dist/ScreenChip-v1.4.apk`（minSdk 24 / Android 7.0+，targetSdk 34，APK Signature Scheme v2+v3 签名，**零第三方依赖、纯离线**；仅「接收」页的相机解码需要相机权限）。
 
 > v1.1 相比 v1.0 多了两件事：① 格子最小到 **1 px**（每个屏幕 LED 都是 1 bit，“把所有的 LED 灯都用上”）；② App **内置相机解码**（「接收」页，Camera2 + 纯 Java 解码器，不用再靠电脑跑 Python）。
 >
 > v1.2 又多了第三件事（§8.8）：③ **视频导出与导入解析**——「文件」页把像素帧直接编码成 H.264 MP4 导出；「接收」页选一个视频文件（App 导出的 MP4 / 录屏 / 拍屏视频）逐帧取样 → CamDecoder 解析 → RS 纠错 → 拼回原文件并校验 SHA-256。
+>
+> v1.3 起（§8.9）：④ 选文件后**自动 DEFLATE 压缩**（压得动就压，清单头升级为 SC2；压不动原样走旧的 SC1），当前格子装不下时**自动调小格子**直到 1 px；预读上限提到 24 MB。
+> v1.4 起（§8.8 末）：⑤ 导出的 MP4 会**发布进系统相册/视频**（Android 10+ 走 MediaStore 写 `Movies/ScreenChip/`，无需权限；Android 7~9 写公共目录 + 申请存储权限 + 通知相册扫描），修掉“提示导出成功但相册里找不到”的问题。
 
 ### 8.1 它做什么（5 个页签）
 
@@ -258,11 +261,13 @@ APK 里没有用任何第三方库：`RS.java` 手写 GF(2⁸)（本原多项式
 ### 8.5 APK 里到底装了什么 & 怎么构建
 
 ```
-dist/ScreenChip-v1.2.apk  (57,837 B；解压后 91,403 B)
-├─ AndroidManifest.xml      screenOrientation=sensorLandscape, minSdk 24, targetSdk 34, v1.2 / versionCode 3, CAMERA 权限（仅「接收」页）
+dist/ScreenChip-v1.4.apk  (61,933 B；解压后 98,527 B)
+├─ AndroidManifest.xml      screenOrientation=sensorLandscape, minSdk 24, targetSdk 34, v1.4 / versionCode 5,
+│                           CAMERA 权限（仅「接收」页）+ WRITE_EXTERNAL_STORAGE（仅 Android 7~9，maxSdkVersion=28，发布视频到相册）
 ├─ classes.dex              com.screenchip.app: MainActivity / PixelView / AdderView / FrameCodec / RS
 │                            + CamActivity / CamDecoder（v1.1，相机解码）
-│                            + VideoIo（v1.2，MP4 导出 / 视频导入解析，MediaCodec + MediaMuxer + MediaMetadataRetriever）
+│                            + VideoIo（v1.2，MP4 导出 / 视频导入解析 / v1.4 发布到 MediaStore 相册）
+│                            FrameCodec（v1.3 起含 SC2 DEFLATE 压缩清单、encodeAuto 自动降格）
 ├─ res/mipmap-xxxhdpi-v4/ic_launcher.png   自绘像素芯片图标
 └─ META-INF/…（v2+v3 签名，调试 keystore：android/debug.keystore）
 ```
@@ -353,7 +358,44 @@ v1.0 的格子最小 4 px（1 bit 占 16 个像素）。v1.1 放开到 **c=1 / 2
 
 **结论**：H.264 MP4 在 **cell = 2 px 或 4 px** 时非常稳（3 Mbps 都过）；**cell = 1 px 对压缩极敏感**——每格只有 1 个像素，8 Mbps 已糊，20 Mbps 才“勉强过”。所以导出视频请用 2 px 或 4 px 格（App 里导出若当前是 1 px 会提示）。
 
+**v1.4：导出视频保存到系统相册（修 “提示成功但相册里没有”）**。v1.2/v1.3 只把 MP4 写进应用私有外部目录 `Android/data/com.screenchip.app/files/Movies/ScreenChip/`——Android 11+ 的文件管理器看不到 `Android/data`，相册更不会索引它，所以“导出成功”却在相册里找不到。v1.4 在编码完成后增加 `publishToGallery`：
+- **Android 10+（API 29+）**：`ContentValues` 插入 `MediaStore.Video.Media`（`DISPLAY_NAME=<名字>.mp4`、`MIME=video/mp4`、`RELATIVE_PATH=Movies/ScreenChip`、`IS_PENDING=1`）→ 写入字节 → `IS_PENDING=0` 提交；**不需要任何权限**，系统相册/图库的“视频”里立即可见，文件管理器 `Movies/ScreenChip/` 也能看到；应用目录仍留一份副本。
+- **Android 7~9（API 24~28）**：先在 MainActivity 申请 `WRITE_EXTERNAL_STORAGE`（只在这些旧系统上声明，`maxSdkVersion=28`），再把 MP4 写到公共目录 `/sdcard/Movies/ScreenChip/` 并 `MediaScannerConnection.scanFile` 通知相册。
+- 若发布失败（没给权限/系统拒绝），界面会明确写“⚠ 未能发布到相册（原因），只留在应用目录：<路径>”，不再只说“成功”。
+- **未在真机验证**：发布到 MediaStore 的代码路径只经过编译与代码走查（本机无真机/模拟器）；用户已在真机上确认 v1.2/v1.3 的编码本身能跑通并弹出“导出成功”。
+
 **如实说明的未验证点**：`VideoIo` 里的 MediaCodec / MediaMuxer / MediaMetadataRetriever 调用只能在真机运行，本机没有真机/模拟器，**只过了编译（javac + d8）与代码走查**；验证过的是它复用的 `FrameCodec` / `CamDecoder` / `RS`（APK 内同一份代码）对上面这些 H.264 MP4 解码结果。不同厂商编码器的颜色格式/步长、`getInputImage` 是否可用、muxer 行为都可能有个体差异，代码里已做 `getInputImage → YUV420 字节缓冲` 回退与 0.95~0.4 多档尺寸降级，但未在真机上实测。
+
+### 8.9 选文件自动压缩 + 自动选格（v1.3）
+
+“文件总是太大，转化不了”的根因有两个：① 16 帧的容量上限就那么点（2400×1080 屏：c=4 约 240 KiB、c=8 约 45 KiB；c=1 才 4.14 MiB）；② 原实现选完文件后只用当前格子硬试，放不下就报错。v1.3 做了三件事：
+
+1. **自动 DEFLATE 压缩（清单格式 SC2）**。`FrameCodec.packPayload()` 先用 raw DEFLATE（RFC 1951，`Deflater(level=9, nowrap=true)`；Python 端 `zlib.compressobj(9, DEFLATED, -15)`）压；压缩后 + 12 字节仍比原文件小才用，否则原样走旧格式。清单布局：
+
+   | 版本 | 布局（小端） |
+   |---|---|
+   | SC1（v1.0~v1.2，未压缩） | `"SC1\0"` + u16 名长 + 名字(UTF-8) + u32 数据长 + sha256(原始数据) + 原始数据 |
+   | SC2（v1.3，压缩/原样） | `"SC2\0"` + u16 名长 + 名字(UTF-8) + u32 原始数据长 + sha256(原始数据) + u8 方法(0=原样,1=DEFLATE) + u32 载荷长 + 载荷 |
+
+   sha256 永远对**原始文件**计算，接收端解压后再校验。压不动的文件（随机数据/已压缩的图/视频/zip）仍产出 SC1 → **旧接收端（v1.0~v1.2、旧 Python）照样能解**；能压的产出 SC2 → v1.3+ 接收端（`FrameCodec.unpackManifest` / `manifest.unpack`）自动解压还原。
+2. **自动降格**。`FrameCodec.encodeAuto(name, data, w, h, cellWanted)`：从当前格子往下逐档试到 1 px（格子越小每帧容量越大），第一档装得下就用它，并在界面写“⚠ 当前 N px 格装不下，已自动降为 M px 格”。全屏播放、导出视频、文件页信息刷新都走这套。
+3. **预读上限 5 MB → 24 MB**；仍装不下时错误信息明确说“已尝试 DEFLATE 压缩；文本/代码/JSON 能压到 1/3 以下，已压缩过的图片/视频/压缩包压不动——请选更小的文件或把格子调小”。
+
+**实测（`src/test_manifest_compat.py` → `results/compression.json`，Java 用 APK 内同一份 `FrameCodec`，桌面工具 `android/tools/PackTool.java`）**：
+
+| 样本 | 原始 | 清单 blob | 选择 | 压缩后载荷 | Java→Py 解 | Py→Java 解 | 两侧字节完全相同 |
+|---|---|---|---|---|---|---|---|
+| note.txt（中文 35.4 KB） | 35,400 | 309 B | SC2 / DEFLATE | 254 B（0.7%） | ✓ | ✓ | ✓ |
+| big.txt（英文 340 KB） | 340,000 | 11,224 B | SC2 / DEFLATE | 11,170 B（3.3%） | ✓ | ✓ | ✓ |
+| data.json（12.3 KB） | 12,290 | 1,031 B | SC2 / DEFLATE | 978 B（8.0%） | ✓ | ✓ | ✓ |
+| zeros.bin（200 KB 全零） | 200,000 | 267 B | SC2 / DEFLATE | 211 B（0.1%） | ✓ | ✓ | ✓ |
+| fig_pixels.png（35.3 KB，PNG 已压缩） | 35,317 | 29,515 B | SC2 / DEFLATE | 29,454 B（省 16.6%） | ✓ | ✓ | ✓ |
+| random.bin（5 KB 随机） | 5,000 | 5,052 B | SC1 / 原样 | 5,000 B | ✓ | ✓ | ✓ |
+| empty.txt / small.txt | 0 / 16 | 51 / 67 B | SC1 / 原样 | — | ✓ | ✓ | ✓ |
+
+整条像素帧链路（`screenlink.encode` → 1920×1080 c=4 理想帧 → `decode_gray` → `manifest.unpack`）：`big.txt` 340,000 B → 压缩后 11,224 B → **1 帧**装下并还原一致（原样传输要 30 帧，超 16 帧上限根本发不了）；`fig_pixels.png` 35,317 B → 29,515 B → 3 帧 → 一致；`note.txt` 1 帧一致。Java 桌面端 `EncodeTool`（SC2）→ `DecodeTool photos`（CamDecoder → RS → assemble）对 340,000 B 文本 1 帧 `eq_original=true`，20 KB 随机数据 2 帧 SC1 同样 `eq_original=true`。
+
+**结论**：文本/代码/JSON/日志/CSV 这类能压 5~100 倍，原本“太大”的文件大多能直接装下；已经压缩过的媒体文件压不动（这是信息论，不是 bug），这时只能换更小文件或调小格子（最大到 1 px 格 16 帧 4.14 MiB）。
 
 ---
 
@@ -422,7 +464,8 @@ python3 src/phone_receiver.py results/phone_recording.mp4 -o recovered
 python3 src/phone_receiver.py results/link_photo.jpg -o recovered
 python3 src/phone_receiver.py results/apk_photo_1frame_2400x1080_c8.jpg -o recovered
 # —— APK（Android App，可装进手机） ——
-ANDROID_SDK=/path/to/android-sdk bash android/build_apk.sh   # aapt2 + javac + d8 + zipalign + apksigner -> dist/ScreenChip-v1.2.apk
+ANDROID_SDK=/path/to/android-sdk bash android/build_apk.sh   # aapt2 + javac + d8 + zipalign + apksigner -> dist/ScreenChip-v1.4.apk
+python3 src/test_manifest_compat.py  # 8.9 SC1/SC2 压缩清单 Java<->Python 兼容 + 像素帧回环 -> results/compression.json
 python3 src/exp_video_export.py    # 8.8 视频导出/导入解析：1920×1080 H.264 MP4 各码率各格子 -> results/video_export.json
 python3 src/exp_pixel1.py        # 8.6 全像素 c=1/2 容量与光学边界 → results/pixel1.json + fig_pixel1.png
 python3 src/make_fig_pixel1.py
@@ -444,6 +487,7 @@ screen-as-chip/
 │  ├─ phone_receiver.py    # 接收端 CLI：照片或录像 -> 还原文件（v2 自动、v1 回退）
 │  ├─ exp_apk.py           # 实验七：APK 的 Java 编码器 -> 模拟手机拍手机
 │  ├─ exp_video_export.py  # 实验八：导出 H.264 MP4 再解析（接收端 + App 同款 CamDecoder）
+│  ├─ test_manifest_compat.py # SC1/SC2 自动压缩清单 Java<->Python 兼容测试
 │  ├─ exp_storage.py       # 实验一
 │  ├─ exp_channel.py       # 实验二
 │  ├─ exp_compute.py       # 实验三
@@ -454,12 +498,13 @@ screen-as-chip/
 │  ├─ demo_file_roundtrip.py
 │  └─ make_figures.py
 ├─ demo/screen_link.html   # 手机可扫的全屏演示页（内嵌 4 帧，循环 450 ms/帧）
-├─ dist/                   # ScreenChip-v1.2.apk（约 56 KB，可直接安装）+ v1.0 / v1.1 旧版对比
+├─ dist/                   # ScreenChip-v1.4.apk（约 60 KB，可直接安装）+ v1.0~v1.3 旧版对比
 ├─ android/
 │  ├─ app/AndroidManifest.xml
 │  ├─ app/java/com/screenchip/app/  RS / FrameCodec / PixelView / AdderView / MainActivity / CamDecoder / CamActivity / VideoIo
 │  ├─ app/res/mipmap-xxxhdpi/ic_launcher.png
 │  ├─ tools/EncodeTool.java        # 桌面校验工具（不进 APK）：生成参考帧
+│  ├─ tools/PackTool.java          # 桌面校验工具（不进 APK）：SC1/SC2 清单打包/解包
 │  ├─ tools/DecodeTool.java        # 桌面校验工具（不进 APK）：用 APK 同一份 CamDecoder 解帧/解照片
 │  ├─ build_apk.sh                 # 无 Gradle 构建脚本
 │  └─ debug.keystore               # 调试签名

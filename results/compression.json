@@ -1,0 +1,138 @@
+{
+ "samples": {
+  "note.txt": {
+   "raw": 35400,
+   "blob": 309,
+   "magic": "SC2",
+   "method": 1,
+   "payload": 254,
+   "java_pack_py_unpack": true,
+   "py_pack_java_unpack": true,
+   "identical_bytes": true,
+   "java_line": "PACK method=1 raw=35400 packed=254 blob=309"
+  },
+  "big.txt": {
+   "raw": 340000,
+   "blob": 11224,
+   "magic": "SC2",
+   "method": 1,
+   "payload": 11170,
+   "java_pack_py_unpack": true,
+   "py_pack_java_unpack": true,
+   "identical_bytes": true,
+   "java_line": "PACK method=1 raw=340000 packed=11170 blob=11224"
+  },
+  "fig_pixels.png": {
+   "raw": 35317,
+   "blob": 29515,
+   "magic": "SC2",
+   "method": 1,
+   "payload": 29454,
+   "java_pack_py_unpack": true,
+   "py_pack_java_unpack": true,
+   "identical_bytes": true,
+   "java_line": "PACK method=1 raw=35317 packed=29454 blob=29515"
+  },
+  "data.json": {
+   "raw": 12290,
+   "blob": 1031,
+   "magic": "SC2",
+   "method": 1,
+   "payload": 978,
+   "java_pack_py_unpack": true,
+   "py_pack_java_unpack": true,
+   "identical_bytes": true,
+   "java_line": "PACK method=1 raw=12290 packed=978 blob=1031"
+  },
+  "zeros.bin": {
+   "raw": 200000,
+   "blob": 267,
+   "magic": "SC2",
+   "method": 1,
+   "payload": 211,
+   "java_pack_py_unpack": true,
+   "py_pack_java_unpack": true,
+   "identical_bytes": true,
+   "java_line": "PACK method=1 raw=200000 packed=211 blob=267"
+  },
+  "random.bin": {
+   "raw": 5000,
+   "blob": 5052,
+   "magic": "SC1",
+   "method": 0,
+   "payload": 5000,
+   "java_pack_py_unpack": true,
+   "py_pack_java_unpack": true,
+   "identical_bytes": true,
+   "java_line": "PACK method=0 raw=5000 packed=5000 blob=5052"
+  },
+  "empty.txt": {
+   "raw": 0,
+   "blob": 51,
+   "magic": "SC1",
+   "method": 0,
+   "payload": 0,
+   "java_pack_py_unpack": true,
+   "py_pack_java_unpack": true,
+   "identical_bytes": true,
+   "java_line": "PACK method=0 raw=0 packed=0 blob=51"
+  },
+  "small.txt": {
+   "raw": 16,
+   "blob": 67,
+   "magic": "SC1",
+   "method": 0,
+   "payload": 16,
+   "java_pack_py_unpack": true,
+   "py_pack_java_unpack": true,
+   "identical_bytes": true,
+   "java_line": "PACK method=0 raw=16 packed=16 blob=67"
+  }
+ },
+ "frame_roundtrip": [
+  {
+   "file": "fig_pixels.png",
+   "raw": 35317,
+   "payload": 29515,
+   "frames": 3,
+   "W": 1920,
+   "H": 1080,
+   "cell": 4,
+   "method": 1,
+   "ok": true
+  },
+  {
+   "file": "big.txt",
+   "raw": 340000,
+   "payload": 11224,
+   "frames": 1,
+   "W": 1920,
+   "H": 1080,
+   "cell": 4,
+   "method": 1,
+   "ok": true
+  },
+  {
+   "file": "note.txt",
+   "raw": 35400,
+   "payload": 309,
+   "frames": 1,
+   "W": 1920,
+   "H": 1080,
+   "cell": 4,
+   "method": 1,
+   "ok": true
+  },
+  {
+   "file": "small.txt",
+   "raw": 16,
+   "payload": 67,
+   "frames": 1,
+   "W": 1920,
+   "H": 1080,
+   "cell": 4,
+   "method": 0,
+   "ok": true
+  }
+ ]
+}

@@ -1,5 +1,6 @@
 package com.screenchip.app;
 
+import android.content.ContentValues;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Matrix;
@@ -10,11 +11,15 @@ import android.media.MediaCodecList;
 import android.media.MediaFormat;
 import android.media.MediaMetadataRetriever;
 import android.media.MediaMuxer;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Environment;
+import android.provider.MediaStore;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -51,6 +56,9 @@ public final class VideoIo {
         public int width, height, cell, cols, rows, frames, fps, repeat, bytes;
         public long mp4Bytes;
         public String codec;
+        public Uri galleryUri;            // 已发布到系统相册（MediaStore）的 Uri；null = 没发布成功
+        public String galleryName;        // 相册里的相对路径，如 "Movies/ScreenChip/xxx.mp4"
+        public boolean galleryFailed;
     }
 
     public static final class ImportResult {
@@ -63,6 +71,59 @@ public final class VideoIo {
     }
 
     // ============================================================ 公共：保存还原出的文件
+    /**
+     * 把导出的 MP4 发布到系统「相册 / 视频」：
+     *   · Android 10+（API 29+）：MediaStore.Video.Media 插入 Movies/ScreenChip/<名字>.mp4（IS_PENDING 写完后置 0），不需要任何权限，相册/文件管理器立即可见；
+     *   · Android 7~9（API 24~28）：直接写到公共目录 /sdcard/Movies/ScreenChip/（需要 WRITE_EXTERNAL_STORAGE），再 MediaScanner 通知相册。
+     * 返回相册 Uri；失败返回 null（调用方保留应用目录里的副本）。
+     */
+    private static Uri publishToGallery(Context ctx, File src, String displayName, ExportResult r) {
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentValues v = new ContentValues();
+                v.put(MediaStore.Video.Media.DISPLAY_NAME, displayName);
+                v.put(MediaStore.Video.Media.MIME_TYPE, "video/mp4");
+                v.put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/ScreenChip");
+                v.put(MediaStore.Video.Media.IS_PENDING, 1);
+                Uri uri = ctx.getContentResolver().insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v);
+                if (uri == null) return null;
+                java.io.OutputStream os = ctx.getContentResolver().openOutputStream(uri);
+                if (os == null) {
+                    ctx.getContentResolver().delete(uri, null, null);
+                    return null;
+                }
+                FileInputStream in = new FileInputStream(src);
+                byte[] buf = new byte[1 << 16];
+                int n;
+                while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                in.close();
+                os.flush();
+                os.close();
+                ContentValues done = new ContentValues();
+                done.put(MediaStore.Video.Media.IS_PENDING, 0);
+                ctx.getContentResolver().update(uri, done, null, null);
+                return uri;
+            }
+            File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "ScreenChip");
+            if (!dir.exists() && !dir.mkdirs()) return null;
+            File dst = new File(dir, displayName);
+            FileInputStream in = new FileInputStream(src);
+            FileOutputStream out = new FileOutputStream(dst);
+            byte[] buf = new byte[1 << 16];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            in.close();
+            out.close();
+            try {
+                MediaScannerConnection.scanFile(ctx, new String[]{dst.getAbsolutePath()}, new String[]{"video/mp4"}, null);
+            } catch (Exception ignored) {
+            }
+            return Uri.fromFile(dst);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     /** 把还原并校验过的文件写到 Android/data/com.screenchip.app/files/Download/ScreenChip/<原文件名>。 */
     public static File saveManifest(Context ctx, FrameCodec.Manifest m) {
         String nm = m.name;
@@ -232,14 +293,11 @@ public final class VideoIo {
             if (cw < 256 || ch < 160) break;
             MediaCodecInfo inf = findAvcEncoder(cw, ch);
             if (inf == null) continue;
-            FrameCodec.Geom gg = null;
+            FrameCodec.Geom gg;
             try {
-                gg = new FrameCodec.Geom(cw, ch, cellWanted);
-            } catch (Exception e) {
-                continue;
-            }
-            try {
-                enc = FrameCodec.encode(name, data, gg);
+                // 自动压缩（DEFLATE）+ 自动降格：该视频尺寸下从 cellWanted 往下试到 1 px
+                enc = FrameCodec.encodeAuto(name, data, cw, ch, cellWanted);
+                gg = enc.geom;
             } catch (Exception e) {
                 lastErr = e.getMessage();
                 break;                                   // 容量不够：再缩小视频只会更小，直接报错
@@ -382,6 +440,14 @@ public final class VideoIo {
         r.repeat = repeat;
         r.mp4Bytes = out.length();
         r.codec = info.getName();
+        // 发布到系统相册（Android 10+ 走 MediaStore，无需权限；失败不影响应用目录里的副本）
+        Uri gu = publishToGallery(ctx, out, out.getName(), r);
+        if (gu != null) {
+            r.galleryUri = gu;
+            r.galleryName = Environment.DIRECTORY_MOVIES + "/ScreenChip/" + out.getName();
+        } else {
+            r.galleryFailed = true;
+        }
         return r;
     }
 
