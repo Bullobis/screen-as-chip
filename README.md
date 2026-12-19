@@ -4,7 +4,7 @@
 
 **这是什么**：一个把“手机屏幕当芯片用——每个 LED 像素 = 1 bit 存储 / 运算”从头到尾跑通并留下可复现数据的开源项目：物理概念核对 → 真实帧缓冲逐位回环 → 相机通道建模 → 屏幕闭环加法器 → 手机录像接收 → 可直接安装的 Android App（`ScreenChip`，含 Camera2 相机扫屏解码）。
 
-- **直接下载 APK**：[`dist/ScreenChip-v1.5.apk`](dist/ScreenChip-v1.5.apk)（约 60 KB，Android 7.0+，自签调试证书，纯离线，仅「接收」页需相机权限）——v1.2 视频导出/导入解析（§8.8）；v1.3 **选文件自动 DEFLATE 压缩 + 自动降格**（§8.9）；v1.4 导出视频**发布到系统相册**（§8.8 末）；v1.5 **解析还原出的文件发布到相册/下载 + 分享按钮**（§8.10）
+- **直接下载 APK**：[`dist/ScreenChip-v1.6.apk`](dist/ScreenChip-v1.6.apk)（约 66 KB，Android 7.0+，自签调试证书，纯离线，仅「接收」页需相机权限）——v1.2 视频导出/导入解析（§8.8）；v1.3 **选文件自动 DEFLATE 压缩 + 自动降格**（§8.9）；v1.4 导出视频**发布到系统相册**（§8.8 末）；v1.5 **解析还原出的文件发布到相册/下载 + 分享按钮**（§8.10）；v1.6 **文字页也能导出**（MP4 存相册 / note.txt 存下载，§8.11）
 - **复现全部实验**：见 [§12 复现](#12-复现)；**构建 APK**：见 [§8.5](#85-apk-里到底装了什么--怎么构建)
 - **许可**：[MIT](LICENSE)
 
@@ -185,7 +185,7 @@
 
 ## 8. Android APK：ScreenChip —— 可以直接装进手机来编“事情”
 
-第二轮交的是 HTML 页 + Python 脚本；这一轮把它做成一个**能直接安装的 Android App**：`dist/ScreenChip-v1.5.apk`（minSdk 24 / Android 7.0+，targetSdk 34，APK Signature Scheme v2+v3 签名，**零第三方依赖、纯离线**；仅「接收」页的相机解码需要相机权限）。
+第二轮交的是 HTML 页 + Python 脚本；这一轮把它做成一个**能直接安装的 Android App**：`dist/ScreenChip-v1.6.apk`（minSdk 24 / Android 7.0+，targetSdk 34，APK Signature Scheme v2+v3 签名，**零第三方依赖、纯离线**；仅「接收」页的相机解码需要相机权限）。
 
 > v1.1 相比 v1.0 多了两件事：① 格子最小到 **1 px**（每个屏幕 LED 都是 1 bit，“把所有的 LED 灯都用上”）；② App **内置相机解码**（「接收」页，Camera2 + 纯 Java 解码器，不用再靠电脑跑 Python）。
 >
@@ -261,8 +261,8 @@ APK 里没有用任何第三方库：`RS.java` 手写 GF(2⁸)（本原多项式
 ### 8.5 APK 里到底装了什么 & 怎么构建
 
 ```
-dist/ScreenChip-v1.5.apk  (61,931 B；解压后 106,819 B)
-├─ AndroidManifest.xml      screenOrientation=sensorLandscape, minSdk 24, targetSdk 34, v1.5 / versionCode 6,
+dist/ScreenChip-v1.6.apk  (66,027 B；解压后 109,955 B)
+├─ AndroidManifest.xml      screenOrientation=sensorLandscape, minSdk 24, targetSdk 34, v1.6 / versionCode 7,
 │                           CAMERA 权限（仅「接收」页）+ WRITE_EXTERNAL_STORAGE（仅 Android 7~9，maxSdkVersion=28，发布视频到相册）
 ├─ classes.dex              com.screenchip.app: MainActivity / PixelView / AdderView / FrameCodec / RS
 │                            + CamActivity / CamDecoder（v1.1，相机解码）
@@ -417,6 +417,18 @@ v1.0 的格子最小 4 px（1 bit 占 16 个像素）。v1.1 放开到 **c=1 / 2
 
 **建议自测路径**：在 App 里编码一个文件 → 导出视频（或录屏）→ 回「接收」页“从视频文件解析”选该视频 → 完成后看提示的路径 → 打开系统相册/文件管理「下载」确认文件存在 → 点“分享 / 发送”能否把它发给别的 App。
 
+
+### 8.11 文字也能导出（v1.6）
+
+**问题**：「文字」页只有“生成并全屏播放”，没有导出按钮；导出视频的按钮只在「文件」页，所以输入的文字没法导出成视频或文件。
+
+**v1.6 做法**（`MainActivity.buildTextPanel` / `prepareText` / `startExportVideo`）：
+- 「文字」页新增两个按钮：
+  - **导出成 MP4 视频 ⤓**：把输入框文字按 UTF-8 存成 `note.txt` → 走与文件页相同的 `VideoIo.exportMp4`（自动压缩 SC2、自动降格、H.264 10 fps 每帧重复 3 次）→ **发布到相册 Movies/ScreenChip**（Android 10+ 走 MediaStore 免权限；7~9 先申请存储权限），可回「接收」页“从视频文件解析”还原成 `note.txt`。
+  - **存成 note.txt 到「下载」⤓**：用 `VideoIo.publishFile` 直接把原始文字写到 **Download/ScreenChip/note.txt**（文件管理「下载」可见），并出现「分享 / 发送 note.txt」按钮。
+- 导出进度与结果显示在文字页自己的状态栏（原来固定写在文件页的 `fileInfo`，在文字页看不到）；文件页/文字页两个导出按钮在导出期间同时禁用。
+- **未在真机验证**：只过了 javac+d8 编译与 dexdump 检查（`prepareText`、`textExportBtn` 已在 dex 中），无真机/模拟器。
+
 ---
 
 ## 9. 体积 / 面密度：到底能装多少
@@ -484,7 +496,7 @@ python3 src/phone_receiver.py results/phone_recording.mp4 -o recovered
 python3 src/phone_receiver.py results/link_photo.jpg -o recovered
 python3 src/phone_receiver.py results/apk_photo_1frame_2400x1080_c8.jpg -o recovered
 # —— APK（Android App，可装进手机） ——
-ANDROID_SDK=/path/to/android-sdk bash android/build_apk.sh   # aapt2 + javac + d8 + zipalign + apksigner -> dist/ScreenChip-v1.5.apk
+ANDROID_SDK=/path/to/android-sdk bash android/build_apk.sh   # aapt2 + javac + d8 + zipalign + apksigner -> dist/ScreenChip-v1.6.apk
 python3 src/test_manifest_compat.py  # 8.9 SC1/SC2 压缩清单 Java<->Python 兼容 + 像素帧回环 -> results/compression.json
 python3 src/exp_video_export.py    # 8.8 视频导出/导入解析：1920×1080 H.264 MP4 各码率各格子 -> results/video_export.json
 python3 src/exp_pixel1.py        # 8.6 全像素 c=1/2 容量与光学边界 → results/pixel1.json + fig_pixel1.png
