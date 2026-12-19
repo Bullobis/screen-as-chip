@@ -80,7 +80,10 @@ public class MainActivity extends Activity {
     // 视频导出 / 导入（v1.2）
     boolean videoBusy = false, writePermAsked = false;
     TextView recvStatus;
-    Button exportBtn;
+    Button exportBtn, recvShareBtn;
+    Uri recvUri;
+    String recvMime;
+    Runnable pendingPermRun;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -512,6 +515,17 @@ public class MainActivity extends Activity {
         recvStatus.setPadding(0, dp(8), 0, dp(6));
         p.addView(recvStatus);
 
+        recvShareBtn = btn("分享 / 发送还原出的文件 ↗", true);
+        recvShareBtn.setVisibility(View.GONE);
+        recvShareBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (!VideoIo.share(MainActivity.this, recvUri, recvMime)) {
+                    toast("当前系统上文件已保存到公共目录，请到文件管理/相册里查看");
+                }
+            }
+        });
+        p.addView(recvShareBtn);
+
         p.addView(tv("视频解析怎么工作：\n· 用系统 MediaMetadataRetriever 每 100 ms 取一帧（并校正旋转元数据）→ 转灰度 → 指纹去重（跳过屏幕没换帧的重复取样）→ 与相机解码同一份 CamDecoder：Otsu → 亚像素四角 → 单应性拉正 → 盲同步 → 逐格采样 → RS 纠错 → 收齐 n 帧后拼回文件并校验 SHA-256。\n· 能解析：App 自己导出的 MP4、对全屏播放的录屏、另一台手机拍的屏幕视频（越清晰越好）。每张屏幕帧在视频里停留 ≥200 ms（导出默认每帧重复 3 次 @10 fps = 300 ms），整段视频即可完整解回。", 11, C_SUB));
 
         p.addView(tv("能读到什么取决于相机：\n· 12 MP 主摄（4032×3024 的 YUV 流）：屏幕占满画面时约 1.7 相机像素/屏幕像素 → cell 4 px 可读（约 6.7 相机像素/格），8 px 很轻松，更远/更糊也能读。\n· 1~2 px 的小格需要 50 MP 高像素（8160 px 宽）且近距离（约 12 cm）——手机相机的 YUV 预览流一般给不到 50 MP，所以本页最实用的还是 4~8 px 格；1~2 px 可用 50 MP 照片 + phone_receiver.py 在电脑上解。\n· 相机流分辨率取本机支持的最大 YUV 尺寸（上限约 13 MP）；解码约 0.3~1 秒/帧，编码端每帧停留 450 ms 时请多等几轮。", 11, C_SUB));
@@ -545,9 +559,10 @@ public class MainActivity extends Activity {
                 + "· 实测压缩比：35 KB 中文文本 35,400→254 字节（0.7%）；12 KB JSON 12,290→978 字节；35 KB PNG 35,317→29,454 字节（PNG 本身已压缩，省 16.6%）；5 KB 随机数据压不动保持原样。\n\n"
                 + "【视频导出 / 导入解析（v1.2）】\n"
                 + "· 导出：在「文件」页点“导出成 MP4 视频”。App 把像素帧按视频尺寸（屏幕尺寸向下对齐 16，并自动适配本机 H.264 编码器支持的尺寸/颜色格式）重算几何（cols/rows/cell 都写进帧头），逐帧渲染后经 MediaCodec 编成 H.264 / yuv420p / 每 1 秒一个关键帧；成品会同时放进系统「相册 / 视频」（Android 10+ 用 MediaStore 写入 Movies/ScreenChip/<名字>.mp4，不需要权限；Android 7~9 写公共目录 Movies/ScreenChip 并通知相册扫描），应用目录 Android/data/com.screenchip.app/files/Movies/ScreenChip/ 里也留一份副本。10 fps，每张屏幕帧重复 3 次 = 停留 300 ms；码率约 6 bit/像素/秒（1920×1080@10fps 约 12 Mbps）。\n"
-                + "· 导入：「接收」页点“从视频文件解析”，用系统选择器选 MP4/录屏/拍屏视频。MediaMetadataRetriever 每 100 ms 取一帧（按旋转元数据纠正方向）→ 灰度 → 指纹去重 → CamDecoder（与相机解码同一份：Otsu、PCA 亚像素四角、单应性拉正、盲同步、逐格采样、RS 纠错）→ 收齐 n 帧 → FrameCodec.assemble + SHA-256 → 写到 Download/ScreenChip/。\n"
+                + "· 导入：「接收」页点“从视频文件解析”，用系统选择器选 MP4/录屏/拍屏视频。MediaMetadataRetriever 每 100 ms 取一帧（按旋转元数据纠正方向）→ 灰度 → 指纹去重 → CamDecoder（与相机解码同一份：Otsu、PCA 亚像素四角、单应性拉正、盲同步、逐格采样、RS 纠错）→ 收齐 n 帧 → FrameCodec.assemble + SHA-256。\n"
+                + "· 还原出的文件放在哪（v1.5）：图片 → 相册 Pictures/ScreenChip；视频 → 相册 Movies/ScreenChip；音频 → 音乐 Music/ScreenChip；其余文件（txt/json/bin/zip…）→ 文件管理「下载」Download/ScreenChip（Android 10+ 用 MediaStore 写入，不需要权限；Android 7~9 需存储权限写公共目录）。界面会写出确切路径，并有“分享 / 发送”按钮可直接发给别的 App；应用目录里另留一份副本。相机解码页（接收）同样如此。\n"
                 + "· 实测（桌面用 ffmpeg libx264 做同样的 H.264 MP4，再用 App 同一份 CamDecoder 解析）：1920×1080、cell=4 px（每帧 11.6 KB）在 3 / 8 / 20 Mbps 下都能完整还原；cell=2 px 在 8 / 20 Mbps 通过；cell=1 px 因每格只有 1 像素，8 Mbps 已糊到解不出、20 Mbps 勉强通过——导出视频建议用 2 px 或 4 px 格。\n\n"
-                + "ScreenChip 1.4 · 纯本地离线运行 · 不上传任何数据 · 仅「接收」页需要相机权限（文件/视频通过系统选择器授权读取）");
+                + "ScreenChip 1.5 · 纯本地离线运行 · 不上传任何数据 · 仅「接收」页需要相机权限（文件/视频通过系统选择器授权读取）");
         sv.addView(t);
         return sv;
     }
@@ -718,13 +733,25 @@ public class MainActivity extends Activity {
         return sb.toString();
     }
 
+    /** Android 7~9 且没有存储权限时，先申请一次（申请完不管给不给都继续跑 after）；返回 true 表示“已发起申请，调用方先返回”。 */
+    private boolean needWritePermFirst(Runnable after) {
+        if (Build.VERSION.SDK_INT >= 29 || writePermAsked) return false;
+        if (checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED) return false;
+        writePermAsked = true;
+        pendingPermRun = after;
+        requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQ_WRITE_PERM);
+        return true;
+    }
+
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQ_WRITE_PERM) {
             boolean granted = grantResults.length > 0 && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
-            if (!granted) toast("未给存储权限：视频只能存到应用目录，相册里看不到");
-            startExportVideo();
+            if (!granted) toast("未给存储权限：只能存到应用目录，相册/下载里看不到");
+            Runnable r = pendingPermRun;
+            pendingPermRun = null;
+            if (r != null) r.run();
         }
     }
 
@@ -740,13 +767,11 @@ public class MainActivity extends Activity {
             return;
         }
         // Android 7~9 写公共相册目录需要存储权限；Android 10+ 走 MediaStore 不需要任何权限
-        if (Build.VERSION.SDK_INT < 29
-                && checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED
-                && !writePermAsked) {
-            writePermAsked = true;
-            requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQ_WRITE_PERM);
-            return;
-        }
+        if (needWritePermFirst(new Runnable() {
+            public void run() {
+                startExportVideo();
+            }
+        })) return;
         final String name = pendingName;
         final byte[] data = pendingData;
         final int cell = cellPref;
@@ -804,6 +829,7 @@ public class MainActivity extends Activity {
             toast("上一个视频任务还在进行中…");
             return;
         }
+        if (recvShareBtn != null) recvShareBtn.setVisibility(View.GONE);
         try {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -820,6 +846,11 @@ public class MainActivity extends Activity {
             toast("上一个视频任务还在进行中…");
             return;
         }
+        if (needWritePermFirst(new Runnable() {         // Android 7~9 需要存储权限才能把还原文件写进公共目录
+            public void run() {
+                startImportVideo(uri);
+            }
+        })) return;
         videoBusy = true;
         setMode(3);
         recvStatus.setText("正在读取视频并解析…（每 100 ms 取一帧，自动识别屏幕帧）");
@@ -840,7 +871,14 @@ public class MainActivity extends Activity {
                     public void run() {
                         videoBusy = false;
                         recvStatus.setText(r.message + "\n（取样 " + r.samples + " 帧 → 去重后解 " + r.distinct + " 次 → 解出 " + r.decodedFrames + " 帧次，用时 " + secs + " s）");
-                        toast(r.ok ? "视频解析成功" : "视频解析未完成");
+                        if (r.published != null && r.published.uri != null) {
+                            recvUri = r.published.uri;
+                            recvMime = r.published.mime;
+                            recvShareBtn.setVisibility("content".equals(recvUri.getScheme()) ? View.VISIBLE : View.GONE);
+                        } else {
+                            recvShareBtn.setVisibility(View.GONE);
+                        }
+                        toast(r.ok ? "视频解析成功，文件已保存" : "视频解析未完成");
                     }
                 });
             }

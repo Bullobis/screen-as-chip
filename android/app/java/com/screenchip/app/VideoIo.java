@@ -2,6 +2,7 @@ package com.screenchip.app;
 
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Matrix;
 import android.media.Image;
@@ -63,11 +64,176 @@ public final class VideoIo {
 
     public static final class ImportResult {
         public FrameCodec.Manifest manifest;
-        public File saved;
+        public File saved;                     // 应用私有目录里的副本
+        public Published published;            // 已写入公共目录/相册/下载 的结果
         public int videoFrames, samples, distinct, decodedFrames;
         public int nFrames = -1;
         public boolean ok;
         public String message = "";
+    }
+
+    // ============================================================ 公共：把还原出的文件保存到用户能看到的地方
+    /** 发布结果：公共目录（相册/图片、相册/视频、音乐、下载）里的位置。 */
+    public static final class Published {
+        public Uri uri;                 // Android 10+ 为 content://MediaStore；7~9 为 file://；失败为 null
+        public String relativePath;     // 如 "Pictures/ScreenChip/fig_pixels.png" / "Download/ScreenChip/a.bin"
+        public String kind;             // 相册/图片 · 相册/视频 · 音乐 · 下载（文件管理 → Download/ScreenChip）
+        public String mime = "application/octet-stream";
+        public boolean ok = false;
+    }
+
+    public static String sanitizeName(String nm) {
+        if (nm == null || nm.trim().isEmpty()) nm = "received.bin";
+        nm = nm.replaceAll("[\\\\/:*?\"<>|\\x00-\\x1f]", "_");
+        if (nm.trim().isEmpty() || nm.equals(".") || nm.equals("..")) nm = "received.bin";
+        return nm;
+    }
+
+    /** 按扩展名猜 MIME：图片→相册图片、视频→相册视频、音频→音乐，其余→Download（文件管理可见）。 */
+    public static String mimeOf(String name) {
+        String e = name == null ? "" : name.toLowerCase(Locale.US);
+        int i = e.lastIndexOf('.');
+        e = i >= 0 ? e.substring(i + 1) : "";
+        switch (e) {
+            case "png": return "image/png";
+            case "jpg": case "jpeg": return "image/jpeg";
+            case "gif": return "image/gif";
+            case "webp": return "image/webp";
+            case "bmp": return "image/bmp";
+            case "heic": case "heif": return "image/heic";
+            case "mp4": case "m4v": return "video/mp4";
+            case "mov": return "video/quicktime";
+            case "webm": return "video/webm";
+            case "mkv": return "video/x-matroska";
+            case "mp3": return "audio/mpeg";
+            case "m4a": return "audio/mp4";
+            case "wav": return "audio/wav";
+            case "ogg": return "audio/ogg";
+            case "flac": return "audio/flac";
+            case "txt": case "log": case "md": case "csv": case "ini": return "text/plain";
+            case "json": return "application/json";
+            case "xml": return "application/xml";
+            case "pdf": return "application/pdf";
+            case "zip": return "application/zip";
+            case "apk": return "application/vnd.android.package-archive";
+            case "html": case "htm": return "text/html";
+            default: return "application/octet-stream";
+        }
+    }
+
+    /** Android 10+ 的 MediaStore 写入（单独一个类，避免旧系统加载时解析 API 29 的 MediaStore.Downloads）。 */
+    private static final class Api29 {
+        static Published publish(Context ctx, String clean, byte[] data, Published p) {
+            boolean image = p.mime.startsWith("image/"), video = p.mime.startsWith("video/"), audio = p.mime.startsWith("audio/");
+            Uri coll;
+            String relDir, kind;
+            if (image) {
+                coll = MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+                relDir = Environment.DIRECTORY_PICTURES + "/ScreenChip";
+                kind = "相册/图片";
+            } else if (video) {
+                coll = MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
+                relDir = Environment.DIRECTORY_MOVIES + "/ScreenChip";
+                kind = "相册/视频";
+            } else if (audio) {
+                coll = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+                relDir = Environment.DIRECTORY_MUSIC + "/ScreenChip";
+                kind = "音乐";
+            } else {
+                coll = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+                relDir = Environment.DIRECTORY_DOWNLOADS + "/ScreenChip";
+                kind = "下载（文件管理 → Download/ScreenChip）";
+            }
+            try {
+                ContentValues v = new ContentValues();
+                v.put(MediaStore.MediaColumns.DISPLAY_NAME, clean);
+                v.put(MediaStore.MediaColumns.MIME_TYPE, p.mime);
+                v.put(MediaStore.MediaColumns.RELATIVE_PATH, relDir);
+                v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                Uri uri = ctx.getContentResolver().insert(coll, v);
+                if (uri == null) return p;
+                java.io.OutputStream os = ctx.getContentResolver().openOutputStream(uri);
+                if (os == null) {
+                    ctx.getContentResolver().delete(uri, null, null);
+                    return p;
+                }
+                os.write(data);
+                os.flush();
+                os.close();
+                ContentValues done = new ContentValues();
+                done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                ctx.getContentResolver().update(uri, done, null, null);
+                p.uri = uri;
+                p.relativePath = relDir + "/" + clean;
+                p.kind = kind;
+                p.ok = true;
+            } catch (Exception ignored) {
+            }
+            return p;
+        }
+    }
+
+    /**
+     * 把还原出的文件发布到用户可见的公共位置：
+     *   · 图片 → 相册/Pictures/ScreenChip；视频 → 相册/Movies/ScreenChip；音频 → 音乐/Music/ScreenChip；
+     *   · 其余（txt/json/bin/zip…）→ Download/ScreenChip（文件管理器「下载」里能看到）；
+     *   · Android 10+ 走 MediaStore（不需要权限）；Android 7~9 写公共目录（需 WRITE_EXTERNAL_STORAGE）。
+     * 失败时 ok=false（调用方退回应用私有目录里的副本并如实告知）。
+     */
+    public static Published publishFile(Context ctx, String name, byte[] data) {
+        Published p = new Published();
+        String clean = sanitizeName(name);
+        p.mime = mimeOf(clean);
+        if (Build.VERSION.SDK_INT >= 29) {
+            return Api29.publish(ctx, clean, data, p);
+        }
+        String dir, kind;
+        if (p.mime.startsWith("image/")) {
+            dir = Environment.DIRECTORY_PICTURES;
+            kind = "相册/图片";
+        } else if (p.mime.startsWith("video/")) {
+            dir = Environment.DIRECTORY_MOVIES;
+            kind = "相册/视频";
+        } else if (p.mime.startsWith("audio/")) {
+            dir = Environment.DIRECTORY_MUSIC;
+            kind = "音乐";
+        } else {
+            dir = Environment.DIRECTORY_DOWNLOADS;
+            kind = "下载（文件管理 → Download/ScreenChip）";
+        }
+        try {
+            File d = new File(Environment.getExternalStoragePublicDirectory(dir), "ScreenChip");
+            if (!d.exists() && !d.mkdirs()) return p;
+            File f = new File(d, clean);
+            FileOutputStream fo = new FileOutputStream(f);
+            fo.write(data);
+            fo.close();
+            try {
+                MediaScannerConnection.scanFile(ctx, new String[]{f.getAbsolutePath()}, new String[]{p.mime}, null);
+            } catch (Exception ignored) {
+            }
+            p.uri = Uri.fromFile(f);
+            p.relativePath = dir + "/ScreenChip/" + clean;
+            p.kind = kind;
+            p.ok = true;
+        } catch (Exception ignored) {
+        }
+        return p;
+    }
+
+    /** 调起系统分享/发送（把还原出的文件发给别的 App）。只对 content:// Uri 生效（file:// 会触发 FileUriExposedException）。 */
+    public static boolean share(Context ctx, Uri uri, String mime) {
+        if (uri == null || !"content".equals(uri.getScheme())) return false;
+        try {
+            Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType(mime == null ? "*/*" : mime);
+            i.putExtra(Intent.EXTRA_STREAM, uri);
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            ctx.startActivity(Intent.createChooser(i, "分享 / 发送还原出的文件").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     // ============================================================ 公共：保存还原出的文件
@@ -126,9 +292,7 @@ public final class VideoIo {
 
     /** 把还原并校验过的文件写到 Android/data/com.screenchip.app/files/Download/ScreenChip/<原文件名>。 */
     public static File saveManifest(Context ctx, FrameCodec.Manifest m) {
-        String nm = m.name;
-        if (nm == null || nm.trim().isEmpty()) nm = "received.bin";
-        nm = nm.replaceAll("[\\\\/:*?\"<>|\\x00-\\x1f]", "_");
+        String nm = sanitizeName(m.name);
         File dir = new File(ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "ScreenChip");
         if (!dir.exists()) dir.mkdirs();
         File out = new File(dir, nm);
@@ -547,10 +711,18 @@ public final class VideoIo {
                 FrameCodec.Manifest m = FrameCodec.assemble(new TreeMap<>(frames));
                 if (m != null) {
                     res.manifest = m;
-                    res.saved = saveManifest(ctx, m);
+                    res.saved = saveManifest(ctx, m);                       // 应用私有目录留一份副本
+                    res.published = publishFile(ctx, m.name, m.data);      // 同时放进相册/下载（用户可见）
                     res.ok = true;
-                    res.message = "✓ 视频解析完成：共 " + nFrames + " 帧 → " + m.name + "（" + m.data.length
-                            + " 字节），SHA-256 校验通过" + (res.saved != null ? "\n已写入：" + res.saved.getAbsolutePath() : "\n（写文件失败）");
+                    String head = "✓ 视频解析完成：共 " + nFrames + " 帧 → " + m.name + "（" + m.data.length + " 字节），SHA-256 校验通过";
+                    if (res.published.ok) {
+                        res.message = head + "\n→ 已保存到 " + res.published.kind + "：" + res.published.relativePath
+                                + "\n（点下方“分享 / 发送”可直接发给别的 App）";
+                    } else {
+                        res.message = head + "\n⚠ 未能写入公共目录（相册/下载），只留在应用目录："
+                                + (res.saved != null ? res.saved.getAbsolutePath() : "写文件失败")
+                                + (Build.VERSION.SDK_INT < 29 ? "\n（Android 7~9 需要存储权限才能写入公共目录）" : "");
+                    }
                 } else {
                     res.message = "收齐了 " + nFrames + " 帧，但 RS 纠错后拼装/SHA-256 校验失败（视频压缩过狠或丢帧）";
                 }

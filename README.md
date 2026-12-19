@@ -4,7 +4,7 @@
 
 **这是什么**：一个把“手机屏幕当芯片用——每个 LED 像素 = 1 bit 存储 / 运算”从头到尾跑通并留下可复现数据的开源项目：物理概念核对 → 真实帧缓冲逐位回环 → 相机通道建模 → 屏幕闭环加法器 → 手机录像接收 → 可直接安装的 Android App（`ScreenChip`，含 Camera2 相机扫屏解码）。
 
-- **直接下载 APK**：[`dist/ScreenChip-v1.4.apk`](dist/ScreenChip-v1.4.apk)（约 60 KB，Android 7.0+，自签调试证书，纯离线，仅「接收」页需相机权限）——v1.2 视频导出/导入解析（§8.8）；v1.3 **选文件自动 DEFLATE 压缩 + 自动降格**（§8.9）；v1.4 导出视频**发布到系统相册**（§8.8 末）
+- **直接下载 APK**：[`dist/ScreenChip-v1.5.apk`](dist/ScreenChip-v1.5.apk)（约 60 KB，Android 7.0+，自签调试证书，纯离线，仅「接收」页需相机权限）——v1.2 视频导出/导入解析（§8.8）；v1.3 **选文件自动 DEFLATE 压缩 + 自动降格**（§8.9）；v1.4 导出视频**发布到系统相册**（§8.8 末）；v1.5 **解析还原出的文件发布到相册/下载 + 分享按钮**（§8.10）
 - **复现全部实验**：见 [§12 复现](#12-复现)；**构建 APK**：见 [§8.5](#85-apk-里到底装了什么--怎么构建)
 - **许可**：[MIT](LICENSE)
 
@@ -185,7 +185,7 @@
 
 ## 8. Android APK：ScreenChip —— 可以直接装进手机来编“事情”
 
-第二轮交的是 HTML 页 + Python 脚本；这一轮把它做成一个**能直接安装的 Android App**：`dist/ScreenChip-v1.4.apk`（minSdk 24 / Android 7.0+，targetSdk 34，APK Signature Scheme v2+v3 签名，**零第三方依赖、纯离线**；仅「接收」页的相机解码需要相机权限）。
+第二轮交的是 HTML 页 + Python 脚本；这一轮把它做成一个**能直接安装的 Android App**：`dist/ScreenChip-v1.5.apk`（minSdk 24 / Android 7.0+，targetSdk 34，APK Signature Scheme v2+v3 签名，**零第三方依赖、纯离线**；仅「接收」页的相机解码需要相机权限）。
 
 > v1.1 相比 v1.0 多了两件事：① 格子最小到 **1 px**（每个屏幕 LED 都是 1 bit，“把所有的 LED 灯都用上”）；② App **内置相机解码**（「接收」页，Camera2 + 纯 Java 解码器，不用再靠电脑跑 Python）。
 >
@@ -261,12 +261,12 @@ APK 里没有用任何第三方库：`RS.java` 手写 GF(2⁸)（本原多项式
 ### 8.5 APK 里到底装了什么 & 怎么构建
 
 ```
-dist/ScreenChip-v1.4.apk  (61,933 B；解压后 98,527 B)
-├─ AndroidManifest.xml      screenOrientation=sensorLandscape, minSdk 24, targetSdk 34, v1.4 / versionCode 5,
+dist/ScreenChip-v1.5.apk  (61,931 B；解压后 106,819 B)
+├─ AndroidManifest.xml      screenOrientation=sensorLandscape, minSdk 24, targetSdk 34, v1.5 / versionCode 6,
 │                           CAMERA 权限（仅「接收」页）+ WRITE_EXTERNAL_STORAGE（仅 Android 7~9，maxSdkVersion=28，发布视频到相册）
 ├─ classes.dex              com.screenchip.app: MainActivity / PixelView / AdderView / FrameCodec / RS
 │                            + CamActivity / CamDecoder（v1.1，相机解码）
-│                            + VideoIo（v1.2，MP4 导出 / 视频导入解析 / v1.4 发布到 MediaStore 相册）
+│                            + VideoIo（v1.2，MP4 导出 / 视频导入解析 / v1.4 发布到 MediaStore 相册 / v1.5 publishFile 发布还原文件 + 分享）
 │                            FrameCodec（v1.3 起含 SC2 DEFLATE 压缩清单、encodeAuto 自动降格）
 ├─ res/mipmap-xxxhdpi-v4/ic_launcher.png   自绘像素芯片图标
 └─ META-INF/…（v2+v3 签名，调试 keystore：android/debug.keystore）
@@ -397,6 +397,26 @@ v1.0 的格子最小 4 px（1 bit 占 16 个像素）。v1.1 放开到 **c=1 / 2
 
 **结论**：文本/代码/JSON/日志/CSV 这类能压 5~100 倍，原本“太大”的文件大多能直接装下；已经压缩过的媒体文件压不动（这是信息论，不是 bug），这时只能换更小文件或调小格子（最大到 1 px 格 16 帧 4.14 MiB）。
 
+
+### 8.10 还原出的文件落到用户能看到的地方（v1.5）
+
+**问题**：v1.2 起「接收」页的视频解析、以及相机扫屏解码，还原出的文件只写到应用私有目录 `Android/data/com.screenchip.app/files/Download/ScreenChip/`——Android 11+ 的文件管理器和相册都看不到它；界面又只写“解析完成”，等于东西没交给用户。
+
+**v1.5 做法**：
+- `VideoIo.publishFile(ctx, name, data)`：按扩展名定类型 → 选公共位置发布，返回 `Published{ok, uri, relativePath, kind, mime}`：
+  - 图片（png/jpg/gif/webp/bmp/heic）→ 相册 **Pictures/ScreenChip**（相册/图片）
+  - 视频（mp4/mov/webm/mkv）→ 相册 **Movies/ScreenChip**（相册/视频）
+  - 音频（mp3/m4a/wav/ogg/flac）→ 音乐 **Music/ScreenChip**
+  - 其余（txt/json/bin/zip/apk/pdf…）→ **Download/ScreenChip**（文件管理器「下载」里可见）
+- **Android 10+**：`MediaStore` 插入 `IS_PENDING=1` → 写字节 → `IS_PENDING=0`，不需要任何权限（`MediaStore.Downloads` 放在单独的 `VideoIo$Api29` 类里，避免旧系统类加载时解析 API 29 字段）。
+- **Android 7~9**：写 `/sdcard/<Pictures|Movies|Music|Download>/ScreenChip/` + `MediaScannerConnection.scanFile`；需要 `WRITE_EXTERNAL_STORAGE`（manifest 里 `maxSdkVersion=28`），「导出视频」和「从视频文件解析」两条路径都走 `needWritePermFirst(...)` 先申请再继续。
+- **界面反馈**：解析/解码完成后显示具体位置，例如「✓ 视频解析完成：共 5 帧 → a.json（978 字节），SHA-256 校验通过 → 已保存到 相册/图片：Pictures/ScreenChip/a.json …」或「⚠ 未能写入公共目录（相册/下载），只留在应用目录：<路径>（Android 7~9 需要存储权限…）」；应用私有目录仍保留一份副本。
+- **分享按钮**：「接收」页与相机解码页新增「分享 / 发送」按钮（Android 10+ 的 `content://` Uri 走 `ACTION_SEND` + `FLAG_GRANT_READ_URI_PERMISSION`，可把还原文件直接发给微信/邮件等；Android 7~9 的 `file://` 不弹分享，改为提示到相册/文件管理查看）。
+- 应用内「说明」页同步写明上述保存位置规则。
+- **未在真机验证**：本机无真机/模拟器，MediaStore 插入、旧系统公共目录写与分享面板只过了编译（javac+d8）与代码走查；`dexdump` 确认 `VideoIo$Published`、`VideoIo$Api29` 已打进 APK。
+
+**建议自测路径**：在 App 里编码一个文件 → 导出视频（或录屏）→ 回「接收」页“从视频文件解析”选该视频 → 完成后看提示的路径 → 打开系统相册/文件管理「下载」确认文件存在 → 点“分享 / 发送”能否把它发给别的 App。
+
 ---
 
 ## 9. 体积 / 面密度：到底能装多少
@@ -464,7 +484,7 @@ python3 src/phone_receiver.py results/phone_recording.mp4 -o recovered
 python3 src/phone_receiver.py results/link_photo.jpg -o recovered
 python3 src/phone_receiver.py results/apk_photo_1frame_2400x1080_c8.jpg -o recovered
 # —— APK（Android App，可装进手机） ——
-ANDROID_SDK=/path/to/android-sdk bash android/build_apk.sh   # aapt2 + javac + d8 + zipalign + apksigner -> dist/ScreenChip-v1.4.apk
+ANDROID_SDK=/path/to/android-sdk bash android/build_apk.sh   # aapt2 + javac + d8 + zipalign + apksigner -> dist/ScreenChip-v1.5.apk
 python3 src/test_manifest_compat.py  # 8.9 SC1/SC2 压缩清单 Java<->Python 兼容 + 像素帧回环 -> results/compression.json
 python3 src/exp_video_export.py    # 8.8 视频导出/导入解析：1920×1080 H.264 MP4 各码率各格子 -> results/video_export.json
 python3 src/exp_pixel1.py        # 8.6 全像素 c=1/2 容量与光学边界 → results/pixel1.json + fig_pixel1.png
@@ -498,7 +518,7 @@ screen-as-chip/
 │  ├─ demo_file_roundtrip.py
 │  └─ make_figures.py
 ├─ demo/screen_link.html   # 手机可扫的全屏演示页（内嵌 4 帧，循环 450 ms/帧）
-├─ dist/                   # ScreenChip-v1.4.apk（约 60 KB，可直接安装）+ v1.0~v1.3 旧版对比
+├─ dist/                   # ScreenChip-v1.5.apk（约 60 KB，可直接安装）+ 旧版对比
 ├─ android/
 │  ├─ app/AndroidManifest.xml
 │  ├─ app/java/com/screenchip/app/  RS / FrameCodec / PixelView / AdderView / MainActivity / CamDecoder / CamActivity / VideoIo

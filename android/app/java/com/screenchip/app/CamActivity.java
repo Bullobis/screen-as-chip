@@ -46,7 +46,9 @@ import java.util.TreeMap;
 public class CamActivity extends Activity {
     private SurfaceView preview;
     private TextView status;
-    private Button againBtn;
+    private Button againBtn, shareBtn;
+    private android.net.Uri shareUri;
+    private String shareMime;
 
     private HandlerThread camThread, decThread;
     private Handler camHandler, decHandler;
@@ -102,12 +104,24 @@ public class CamActivity extends Activity {
                 nFrames = -1;
                 done = false;
                 againBtn.setVisibility(View.GONE);
+                shareBtn.setVisibility(View.GONE);
+                shareUri = null;
                 status.setText("已清空，继续对着屏幕保持稳定…");
             }
         });
         againBtn.setVisibility(View.GONE);
+        shareBtn = mkBtn("分享 / 发送文件");
+        shareBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (!VideoIo.share(CamActivity.this, shareUri, shareMime)) {
+                    status.setText(status.getText() + "\n（当前系统上请到相册 / 文件管理里查看该文件）");
+                }
+            }
+        });
+        shareBtn.setVisibility(View.GONE);
         bar.addView(back);
         bar.addView(againBtn);
+        bar.addView(shareBtn);
         root.addView(bar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
         setContentView(root);
@@ -354,26 +368,28 @@ public class CamActivity extends Activity {
     }
 
     private void saveFile(FrameCodec.Manifest m) {
-        String nm = m.name;
-        if (nm == null) nm = "received.bin";
-        nm = nm.replaceAll("[\\\\/:*?\"<>|\\x00-\\x1f]", "_");
-        if (nm.trim().isEmpty()) nm = "received.bin";
-        File dir = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "ScreenChip");
-        if (!dir.exists()) dir.mkdirs();
-        File out = new File(dir, nm);
-        try {
-            FileOutputStream fo = new FileOutputStream(out);
-            fo.write(m.data);
-            fo.close();
-            setStatus("✓ 解码完成并已还原文件：\n" + nm + "　" + m.data.length + " 字节\nSHA-256 校验通过 ✓\n已写入：\n" + out.getAbsolutePath());
-            runOnUiThread(new Runnable() {
-                public void run() {
-                    againBtn.setVisibility(View.VISIBLE);
-                }
-            });
-        } catch (Exception e) {
-            setStatus("还原成功但写文件失败：" + e);
+        // 应用私有目录留一份副本；同时发布到用户可见的公共位置（图片→相册、其余→下载）
+        final File priv = VideoIo.saveManifest(this, m);
+        final VideoIo.Published pub = VideoIo.publishFile(this, m.name, m.data);
+        shareUri = pub != null ? pub.uri : null;
+        shareMime = pub != null ? pub.mime : null;
+        final boolean canShare = shareUri != null && "content".equals(shareUri.getScheme());
+        String msg;
+        if (pub != null && pub.ok) {
+            msg = "✓ 解码完成并已还原文件：\n" + m.name + "　" + m.data.length + " 字节\nSHA-256 校验通过 ✓\n"
+                    + "已保存到 " + pub.kind + "：\n" + pub.relativePath + "\n"
+                    + "（应用目录副本：" + (priv != null ? priv.getAbsolutePath() : "无") + "）";
+        } else {
+            msg = "✓ 解码完成并已还原文件：\n" + m.name + "　" + m.data.length + " 字节\nSHA-256 校验通过 ✓\n"
+                    + "⚠ 未能写入公共目录（相册/下载），只存在应用目录：\n" + (priv != null ? priv.getAbsolutePath() : "写文件失败");
         }
+        setStatus(msg);
+        runOnUiThread(new Runnable() {
+            public void run() {
+                againBtn.setVisibility(View.VISIBLE);
+                shareBtn.setVisibility(canShare ? View.VISIBLE : View.GONE);
+            }
+        });
     }
 
     private void setStatus(final String s) {
