@@ -1,0 +1,240 @@
+{
+  "a": 3031864982,
+  "b": 1800104297,
+  "result_on_screen": 4831969279,
+  "correct": true,
+  "bits": 32,
+  "log": [
+    {
+      "tick": 0,
+      "carry_in": 0,
+      "sum_bit": 1,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 0
+    },
+    {
+      "tick": 1,
+      "carry_in": 0,
+      "sum_bit": 1,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 1
+    },
+    {
+      "tick": 2,
+      "carry_in": 0,
+      "sum_bit": 1,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 2
+    },
+    {
+      "tick": 3,
+      "carry_in": 0,
+      "sum_bit": 1,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 3
+    },
+    {
+      "tick": 4,
+      "carry_in": 0,
+      "sum_bit": 1,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 4
+    },
+    {
+      "tick": 5,
+      "carry_in": 0,
+      "sum_bit": 1,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 5
+    },
+    {
+      "tick": 6,
+      "carry_in": 0,
+      "sum_bit": 1,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 6
+    },
+    {
+      "tick": 7,
+      "carry_in": 0,
+      "sum_bit": 1,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 7
+    },
+    {
+      "tick": 8,
+      "carry_in": 0,
+      "sum_bit": 1,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 8
+    },
+    {
+      "tick": 9,
+      "carry_in": 0,
+      "sum_bit": 1,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 9
+    },
+    {
+      "tick": 10,
+      "carry_in": 0,
+      "sum_bit": 1,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 10
+    },
+    {
+      "tick": 11,
+      "carry_in": 0,
+      "sum_bit": 1,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 11
+    },
+    {
+      "tick": 12,
+      "carry_in": 0,
+      "sum_bit": 1,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 12
+    },
+    {
+      "tick": 13,
+      "carry_in": 0,
+      "sum_bit": 1,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 13
+    },
+    {
+      "tick": 14,
+      "carry_in": 0,
+      "sum_bit": 1,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 14
+    },
+    {
+      "tick": 15,
+      "carry_in": 0,
+      "sum_bit": 1,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 15
+    },
+    {
+      "tick": 16,
+      "carry_in": 0,
+      "sum_bit": 1,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 16
+    },
+    {
+      "tick": 17,
+      "carry_in": 0,
+      "sum_bit": 0,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 17
+    },
+    {
+      "tick": 18,
+      "carry_in": 1,
+      "sum_bit": 0,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 18
+    },
+    {
+      "tick": 19,
+      "carry_in": 1,
+      "sum_bit": 0,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 19
+    },
+    {
+      "tick": 20,
+      "carry_in": 1,
+      "sum_bit": 0,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 20
+    },
+    {
+      "tick": 21,
+      "carry_in": 1,
+      "sum_bit": 0,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 21
+    },
+    {
+      "tick": 22,
+      "carry_in": 1,
+      "sum_bit": 0,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 22
+    },
+    {
+      "tick": 23,
+      "carry_in": 1,
+      "sum_bit": 0,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 23
+    },
+    {
+      "tick": 24,
+      "carry_in": 1,
+      "sum_bit": 0,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 24
+    },
+    {
+      "tick": 25,
+      "carry_in": 1,
+      "sum_bit": 0,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 25
+    },
+    {
+      "tick": 26,
+      "carry_in": 1,
+      "sum_bit": 0,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 26
+    },
+    {
+      "tick": 27,
+      "carry_in": 1,
+      "sum_bit": 0,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 27
+    },
+    {
+      "tick": 28,
+      "carry_in": 1,
+      "sum_bit": 0,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 28
+    },
+    {
+      "tick": 29,
+      "carry_in": 1,
+      "sum_bit": 1,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 29
+    },
+    {
+      "tick": 30,
+      "carry_in": 1,
+      "sum_bit": 0,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 30
+    },
+    {
+      "tick": 31,
+      "carry_in": 1,
+      "sum_bit": 0,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 31
+    },
+    {
+      "tick": 32,
+      "carry_in": 1,
+      "sum_bit": null,
+      "pixel_mismatch": 0,
+      "carry_pos_readback": 31
+    }
+  ]
+}

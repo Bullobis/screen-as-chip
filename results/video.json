@@ -1,0 +1,18 @@
+{
+  "file": "fig_pixels.png",
+  "size": 35317,
+  "n_frames": 4,
+  "fps": 30,
+  "hold_s": 0.4,
+  "video_sec": 1.6,
+  "n_video_frames": 48,
+  "decoded_frames": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "recv_seconds": 1.1959826946258545,
+  "ok": true,
+  "effective_kbps": 176.585
+}

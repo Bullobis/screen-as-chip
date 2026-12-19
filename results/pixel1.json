@@ -1,0 +1,610 @@
+{
+ "capacity": [
+  {
+   "device": "6.7\" 2400×1080",
+   "cell": 1,
+   "cols": 2368,
+   "rows": 1048,
+   "k_data": 271168,
+   "cap_bytes": 310192,
+   "max16": 4338688,
+   "px_per_bit": 1
+  },
+  {
+   "device": "6.7\" 2400×1080",
+   "cell": 2,
+   "cols": 1168,
+   "rows": 508,
+   "k_data": 64670,
+   "cap_bytes": 74152,
+   "max16": 1034720,
+   "px_per_bit": 4
+  },
+  {
+   "device": "6.7\" 2400×1080",
+   "cell": 3,
+   "cols": 768,
+   "rows": 328,
+   "k_data": 27429,
+   "cap_bytes": 31472,
+   "max16": 438864,
+   "px_per_bit": 9
+  },
+  {
+   "device": "6.7\" 2400×1080",
+   "cell": 4,
+   "cols": 568,
+   "rows": 238,
+   "k_data": 14718,
+   "cap_bytes": 16882,
+   "max16": 235488,
+   "px_per_bit": 16
+  },
+  {
+   "device": "6.7\" 2400×1080",
+   "cell": 6,
+   "cols": 368,
+   "rows": 148,
+   "k_data": 5798,
+   "cap_bytes": 6792,
+   "max16": 92768,
+   "px_per_bit": 36
+  },
+  {
+   "device": "6.7\" 2400×1080",
+   "cell": 8,
+   "cols": 268,
+   "rows": 103,
+   "k_data": 2899,
+   "cap_bytes": 3434,
+   "max16": 46384,
+   "px_per_bit": 64
+  },
+  {
+   "device": "6.7\" 2400×1080",
+   "cell": 12,
+   "cols": 168,
+   "rows": 58,
+   "k_data": 892,
+   "cap_bytes": 1202,
+   "max16": 14272,
+   "px_per_bit": 144
+  },
+  {
+   "device": "6.5\" 1600×720",
+   "cell": 1,
+   "cols": 1568,
+   "rows": 688,
+   "k_data": 117744,
+   "cap_bytes": 134832,
+   "max16": 1883904,
+   "px_per_bit": 1
+  },
+  {
+   "device": "6.5\" 1600×720",
+   "cell": 2,
+   "cols": 768,
+   "rows": 328,
+   "k_data": 27429,
+   "cap_bytes": 31472,
+   "max16": 438864,
+   "px_per_bit": 4
+  },
+  {
+   "device": "6.5\" 1600×720",
+   "cell": 3,
+   "cols": 501,
+   "rows": 208,
+   "k_data": 11373,
+   "cap_bytes": 13010,
+   "max16": 181968,
+   "px_per_bit": 9
+  },
+  {
+   "device": "6.5\" 1600×720",
+   "cell": 4,
+   "cols": 368,
+   "rows": 148,
+   "k_data": 5798,
+   "cap_bytes": 6792,
+   "max16": 92768,
+   "px_per_bit": 16
+  },
+  {
+   "device": "6.5\" 1600×720",
+   "cell": 6,
+   "cols": 234,
+   "rows": 88,
+   "k_data": 2230,
+   "cap_bytes": 2558,
+   "max16": 35680,
+   "px_per_bit": 36
+  },
+  {
+   "device": "6.5\" 1600×720",
+   "cell": 8,
+   "cols": 168,
+   "rows": 58,
+   "k_data": 892,
+   "cap_bytes": 1202,
+   "max16": 14272,
+   "px_per_bit": 64
+  },
+  {
+   "device": "6.5\" 1600×720",
+   "cell": 12,
+   "error": "屏幕 1600x720 放不下：cols=101, rows=28"
+  },
+  {
+   "device": "6.1\" 1080×2400",
+   "cell": 1,
+   "cols": 1048,
+   "rows": 2368,
+   "k_data": 271168,
+   "cap_bytes": 310192,
+   "max16": 4338688,
+   "px_per_bit": 1
+  },
+  {
+   "device": "6.1\" 1080×2400",
+   "cell": 2,
+   "cols": 508,
+   "rows": 1168,
+   "k_data": 64670,
+   "cap_bytes": 74152,
+   "max16": 1034720,
+   "px_per_bit": 4
+  },
+  {
+   "device": "6.1\" 1080×2400",
+   "cell": 3,
+   "cols": 328,
+   "rows": 768,
+   "k_data": 27429,
+   "cap_bytes": 31472,
+   "max16": 438864,
+   "px_per_bit": 9
+  },
+  {
+   "device": "6.1\" 1080×2400",
+   "cell": 4,
+   "cols": 238,
+   "rows": 568,
+   "k_data": 14718,
+   "cap_bytes": 16882,
+   "max16": 235488,
+   "px_per_bit": 16
+  },
+  {
+   "device": "6.1\" 1080×2400",
+   "cell": 6,
+   "cols": 148,
+   "rows": 368,
+   "k_data": 5798,
+   "cap_bytes": 6792,
+   "max16": 92768,
+   "px_per_bit": 36
+  },
+  {
+   "device": "6.1\" 1080×2400",
+   "cell": 8,
+   "error": "屏幕 1080x2400 放不下：cols=103, rows=268"
+  },
+  {
+   "device": "6.1\" 1080×2400",
+   "cell": 12,
+   "error": "屏幕 1080x2400 放不下：cols=58, rows=168"
+  }
+ ],
+ "optical": [
+  {
+   "cam": "12MP 主摄 26mm",
+   "cell": 1,
+   "dist": 118,
+   "cam_px_per_px": 1.65,
+   "ok": false,
+   "ser": 27.2925,
+   "cols": null,
+   "nw": null,
+   "ser_nw": 7164,
+   "note": "no sync（没能对上网格几何）"
+  },
+  {
+   "cam": "12MP 主摄 26mm",
+   "cell": 1,
+   "dist": 130,
+   "cam_px_per_px": 1.5,
+   "ok": false,
+   "ser": 28.2744,
+   "cols": null,
+   "nw": null,
+   "ser_nw": 7164,
+   "note": "no sync（没能对上网格几何）"
+  },
+  {
+   "cam": "12MP 主摄 26mm",
+   "cell": 1,
+   "dist": 150,
+   "cam_px_per_px": 1.3,
+   "ok": false,
+   "ser": 31.1984,
+   "cols": null,
+   "nw": null,
+   "ser_nw": 7164,
+   "note": "no sync（没能对上网格几何）"
+  },
+  {
+   "cam": "12MP 主摄 26mm",
+   "cell": 1,
+   "dist": 200,
+   "cam_px_per_px": 0.98,
+   "ok": false,
+   "ser": 37.7684,
+   "cols": null,
+   "nw": null,
+   "ser_nw": 7164,
+   "note": "no sync（没能对上网格几何）"
+  },
+  {
+   "cam": "12MP 主摄 26mm",
+   "cell": 2,
+   "dist": 118,
+   "cam_px_per_px": 1.65,
+   "ok": false,
+   "ser": 3.5971,
+   "cols": 1168,
+   "nw": 7200,
+   "ser_nw": 3564,
+   "note": "CRC/SER failing"
+  },
+  {
+   "cam": "12MP 主摄 26mm",
+   "cell": 2,
+   "dist": 130,
+   "cam_px_per_px": 1.5,
+   "ok": false,
+   "ser": 5.9562,
+   "cols": 1168,
+   "nw": 7200,
+   "ser_nw": 3564,
+   "note": "CRC/SER failing"
+  },
+  {
+   "cam": "12MP 主摄 26mm",
+   "cell": 2,
+   "dist": 150,
+   "cam_px_per_px": 1.3,
+   "ok": false,
+   "ser": 10.352,
+   "cols": 1168,
+   "nw": 7200,
+   "ser_nw": 3564,
+   "note": "CRC/SER failing"
+  },
+  {
+   "cam": "12MP 主摄 26mm",
+   "cell": 2,
+   "dist": 200,
+   "cam_px_per_px": 0.98,
+   "ok": false,
+   "ser": 21.0772,
+   "cols": null,
+   "nw": null,
+   "ser_nw": 3564,
+   "note": "no sync（没能对上网格几何）"
+  },
+  {
+   "cam": "12MP 主摄 26mm",
+   "cell": 4,
+   "dist": 118,
+   "cam_px_per_px": 1.65,
+   "ok": true,
+   "ser": 0.0,
+   "cols": 568,
+   "nw": 2400,
+   "ser_nw": 1764,
+   "note": ""
+  },
+  {
+   "cam": "12MP 主摄 26mm",
+   "cell": 4,
+   "dist": 130,
+   "cam_px_per_px": 1.5,
+   "ok": true,
+   "ser": 0.0,
+   "cols": 568,
+   "nw": 2400,
+   "ser_nw": 1764,
+   "note": ""
+  },
+  {
+   "cam": "12MP 主摄 26mm",
+   "cell": 4,
+   "dist": 150,
+   "cam_px_per_px": 1.3,
+   "ok": true,
+   "ser": 0.0,
+   "cols": 568,
+   "nw": 2400,
+   "ser_nw": 1764,
+   "note": ""
+  },
+  {
+   "cam": "12MP 主摄 26mm",
+   "cell": 4,
+   "dist": 200,
+   "cam_px_per_px": 0.98,
+   "ok": false,
+   "ser": 0.0727,
+   "cols": 568,
+   "nw": 2400,
+   "ser_nw": 1764,
+   "note": "CRC/SER failing"
+  },
+  {
+   "cam": "12MP 3x 长焦",
+   "cell": 1,
+   "dist": 350,
+   "cam_px_per_px": 1.67,
+   "ok": false,
+   "ser": 27.6694,
+   "cols": null,
+   "nw": null,
+   "ser_nw": 7164,
+   "note": "no sync（没能对上网格几何）"
+  },
+  {
+   "cam": "12MP 3x 长焦",
+   "cell": 1,
+   "dist": 450,
+   "cam_px_per_px": 1.3,
+   "ok": false,
+   "ser": 31.1984,
+   "cols": null,
+   "nw": null,
+   "ser_nw": 7164,
+   "note": "no sync（没能对上网格几何）"
+  },
+  {
+   "cam": "12MP 3x 长焦",
+   "cell": 2,
+   "dist": 350,
+   "cam_px_per_px": 1.67,
+   "ok": false,
+   "ser": 2.9585,
+   "cols": 1168,
+   "nw": 7200,
+   "ser_nw": 3564,
+   "note": "CRC/SER failing"
+  },
+  {
+   "cam": "12MP 3x 长焦",
+   "cell": 2,
+   "dist": 450,
+   "cam_px_per_px": 1.3,
+   "ok": false,
+   "ser": 10.352,
+   "cols": 1168,
+   "nw": 7200,
+   "ser_nw": 3564,
+   "note": "CRC/SER failing"
+  },
+  {
+   "cam": "12MP 3x 长焦",
+   "cell": 4,
+   "dist": 350,
+   "cam_px_per_px": 1.67,
+   "ok": true,
+   "ser": 0.0,
+   "cols": 568,
+   "nw": 2400,
+   "ser_nw": 1764,
+   "note": ""
+  },
+  {
+   "cam": "12MP 3x 长焦",
+   "cell": 4,
+   "dist": 450,
+   "cam_px_per_px": 1.3,
+   "ok": true,
+   "ser": 0.0,
+   "cols": 568,
+   "nw": 2400,
+   "ser_nw": 1764,
+   "note": ""
+  },
+  {
+   "cam": "50MP 高像素 26mm",
+   "cell": 1,
+   "dist": 117,
+   "cam_px_per_px": 3.33,
+   "ok": false,
+   "ser": 10.9317,
+   "cols": null,
+   "nw": null,
+   "ser_nw": 7164,
+   "note": "no sync（没能对上网格几何）"
+  },
+  {
+   "cam": "50MP 高像素 26mm",
+   "cell": 1,
+   "dist": 130,
+   "cam_px_per_px": 3.0,
+   "ok": false,
+   "ser": 13.9845,
+   "cols": null,
+   "nw": null,
+   "ser_nw": 7164,
+   "note": "no sync（没能对上网格几何）"
+  },
+  {
+   "cam": "50MP 高像素 26mm",
+   "cell": 1,
+   "dist": 150,
+   "cam_px_per_px": 2.6,
+   "ok": false,
+   "ser": 13.8085,
+   "cols": null,
+   "nw": null,
+   "ser_nw": 7164,
+   "note": "no sync（没能对上网格几何）"
+  },
+  {
+   "cam": "50MP 高像素 26mm",
+   "cell": 1,
+   "dist": 200,
+   "cam_px_per_px": 1.95,
+   "ok": false,
+   "ser": 23.5929,
+   "cols": null,
+   "nw": null,
+   "ser_nw": 7164,
+   "note": "no sync（没能对上网格几何）"
+  },
+  {
+   "cam": "50MP 高像素 26mm",
+   "cell": 2,
+   "dist": 117,
+   "cam_px_per_px": 3.33,
+   "ok": true,
+   "ser": 0.0,
+   "cols": 1168,
+   "nw": 7200,
+   "ser_nw": 3564,
+   "note": ""
+  },
+  {
+   "cam": "50MP 高像素 26mm",
+   "cell": 2,
+   "dist": 130,
+   "cam_px_per_px": 3.0,
+   "ok": true,
+   "ser": 0.0,
+   "cols": 1168,
+   "nw": 7200,
+   "ser_nw": 3564,
+   "note": ""
+  },
+  {
+   "cam": "50MP 高像素 26mm",
+   "cell": 2,
+   "dist": 150,
+   "cam_px_per_px": 2.6,
+   "ok": true,
+   "ser": 0.0,
+   "cols": 1168,
+   "nw": 7200,
+   "ser_nw": 3564,
+   "note": ""
+  },
+  {
+   "cam": "50MP 高像素 26mm",
+   "cell": 2,
+   "dist": 200,
+   "cam_px_per_px": 1.95,
+   "ok": false,
+   "ser": 0.1485,
+   "cols": 1168,
+   "nw": 7200,
+   "ser_nw": 3564,
+   "note": "CRC/SER failing"
+  },
+  {
+   "cam": "50MP 高像素 26mm",
+   "cell": 4,
+   "dist": 117,
+   "cam_px_per_px": 3.33,
+   "ok": true,
+   "ser": 0.0,
+   "cols": 568,
+   "nw": 2400,
+   "ser_nw": 1764,
+   "note": ""
+  },
+  {
+   "cam": "50MP 高像素 26mm",
+   "cell": 4,
+   "dist": 130,
+   "cam_px_per_px": 3.0,
+   "ok": true,
+   "ser": 0.0,
+   "cols": 568,
+   "nw": 2400,
+   "ser_nw": 1764,
+   "note": ""
+  },
+  {
+   "cam": "50MP 高像素 26mm",
+   "cell": 4,
+   "dist": 150,
+   "cam_px_per_px": 2.6,
+   "ok": true,
+   "ser": 0.0,
+   "cols": 568,
+   "nw": 2400,
+   "ser_nw": 1764,
+   "note": ""
+  },
+  {
+   "cam": "50MP 高像素 26mm",
+   "cell": 4,
+   "dist": 200,
+   "cam_px_per_px": 1.95,
+   "ok": true,
+   "ser": 0.0,
+   "cols": 568,
+   "nw": 2400,
+   "ser_nw": 1764,
+   "note": ""
+  }
+ ],
+ "e2e": [
+  {
+   "cam": "50MP 高像素 26mm",
+   "cell": 1,
+   "dist": 117,
+   "n_frames": 1,
+   "decoded": [],
+   "ok": false,
+   "secs": 5.8
+  },
+  {
+   "cam": "50MP 高像素 26mm",
+   "cell": 2,
+   "dist": 117,
+   "n_frames": 1,
+   "decoded": [
+    0
+   ],
+   "ok": true,
+   "secs": 5.2,
+   "file": "fig_pixels.png",
+   "len": 35317,
+   "sha256_ok": true
+  },
+  {
+   "cam": "50MP 高像素 26mm",
+   "cell": 1,
+   "dist": 150,
+   "n_frames": 1,
+   "decoded": [],
+   "ok": false,
+   "secs": 5.7
+  },
+  {
+   "cam": "50MP 高像素 26mm",
+   "cell": 2,
+   "dist": 150,
+   "n_frames": 1,
+   "decoded": [
+    0
+   ],
+   "ok": true,
+   "secs": 5.3,
+   "file": "fig_pixels.png",
+   "len": 35317,
+   "sha256_ok": true
+  }
+ ],
+ "elapsed_s": 122.3
+}

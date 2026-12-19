@@ -1,0 +1,13 @@
+# 构建中间产物（APK 仍保留在 dist/）
+android/build/
+*.idsig
+src/__pycache__/
+**/__pycache__/
+*.pyc
+*.class
+# 下载的 Android SDK / JDK（自行放入或设 ANDROID_SDK）
+.android-sdk/
+# 编辑器 / 系统
+.DS_Store
+.idea/
+.vscode/

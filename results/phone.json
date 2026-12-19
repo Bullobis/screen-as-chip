@@ -1,0 +1,503 @@
+{
+  "sweep": [
+    {
+      "dist": 450,
+      "cell": 3,
+      "bpp": 1,
+      "ser": 0.01095382274146759,
+      "ok": false,
+      "capacity_bytes": 23644
+    },
+    {
+      "dist": 450,
+      "cell": 3,
+      "bpp": 2,
+      "ser": 0.3717641836944977,
+      "ok": false,
+      "capacity_bytes": 47300
+    },
+    {
+      "dist": 450,
+      "cell": 4,
+      "bpp": 1,
+      "ser": 0.0,
+      "ok": true,
+      "capacity_bytes": 13316
+    },
+    {
+      "dist": 450,
+      "cell": 4,
+      "bpp": 2,
+      "ser": 0.017003676470588234,
+      "ok": false,
+      "capacity_bytes": 26644
+    },
+    {
+      "dist": 450,
+      "cell": 6,
+      "bpp": 1,
+      "ser": 0.0,
+      "ok": true,
+      "capacity_bytes": 5873
+    },
+    {
+      "dist": 450,
+      "cell": 6,
+      "bpp": 2,
+      "ser": 2.123863732902897e-05,
+      "ok": true,
+      "capacity_bytes": 11759
+    },
+    {
+      "dist": 450,
+      "cell": 8,
+      "bpp": 1,
+      "ser": 0.0,
+      "ok": true,
+      "capacity_bytes": 3320
+    },
+    {
+      "dist": 450,
+      "cell": 8,
+      "bpp": 2,
+      "ser": 0.0,
+      "ok": true,
+      "capacity_bytes": 6652
+    },
+    {
+      "dist": 450,
+      "cell": 12,
+      "bpp": 1,
+      "ser": 0.0,
+      "ok": true,
+      "capacity_bytes": 1459
+    },
+    {
+      "dist": 450,
+      "cell": 12,
+      "bpp": 2,
+      "ser": 0.0,
+      "ok": true,
+      "capacity_bytes": 2930
+    },
+    {
+      "dist": 500,
+      "cell": 3,
+      "bpp": 1,
+      "ser": 0.03206357761467696,
+      "ok": false,
+      "capacity_bytes": 23644
+    },
+    {
+      "dist": 500,
+      "cell": 3,
+      "bpp": 2,
+      "ser": 0.4181633720653742,
+      "ok": false,
+      "capacity_bytes": 47300
+    },
+    {
+      "dist": 500,
+      "cell": 4,
+      "bpp": 1,
+      "ser": 0.0,
+      "ok": true,
+      "capacity_bytes": 13316
+    },
+    {
+      "dist": 500,
+      "cell": 4,
+      "bpp": 2,
+      "ser": 0.06672043817527011,
+      "ok": false,
+      "capacity_bytes": 26644
+    },
+    {
+      "dist": 500,
+      "cell": 6,
+      "bpp": 1,
+      "ser": 0.0,
+      "ok": true,
+      "capacity_bytes": 5873
+    },
+    {
+      "dist": 500,
+      "cell": 6,
+      "bpp": 2,
+      "ser": 0.0025486364794834763,
+      "ok": true,
+      "capacity_bytes": 11759
+    },
+    {
+      "dist": 500,
+      "cell": 8,
+      "bpp": 1,
+      "ser": 0.0,
+      "ok": true,
+      "capacity_bytes": 3320
+    },
+    {
+      "dist": 500,
+      "cell": 8,
+      "bpp": 2,
+      "ser": 0.0,
+      "ok": true,
+      "capacity_bytes": 6652
+    },
+    {
+      "dist": 500,
+      "cell": 12,
+      "bpp": 1,
+      "ser": 0.0,
+      "ok": true,
+      "capacity_bytes": 1459
+    },
+    {
+      "dist": 500,
+      "cell": 12,
+      "bpp": 2,
+      "ser": 0.0,
+      "ok": true,
+      "capacity_bytes": 2930
+    },
+    {
+      "dist": 600,
+      "cell": 3,
+      "bpp": 1,
+      "ser": 0.011778133570058495,
+      "ok": false,
+      "capacity_bytes": 23644
+    },
+    {
+      "dist": 600,
+      "cell": 3,
+      "bpp": 2,
+      "ser": 0.4828823401973062,
+      "ok": false,
+      "capacity_bytes": 47300
+    },
+    {
+      "dist": 600,
+      "cell": 4,
+      "bpp": 1,
+      "ser": 0.0,
+      "ok": true,
+      "capacity_bytes": 13316
+    },
+    {
+      "dist": 600,
+      "cell": 4,
+      "bpp": 2,
+      "ser": 0.13401298019207683,
+      "ok": false,
+      "capacity_bytes": 26644
+    },
+    {
+      "dist": 600,
+      "cell": 6,
+      "bpp": 1,
+      "ser": 0.0,
+      "ok": true,
+      "capacity_bytes": 5873
+    },
+    {
+      "dist": 600,
+      "cell": 6,
+      "bpp": 2,
+      "ser": 0.00036105683459349247,
+      "ok": true,
+      "capacity_bytes": 11759
+    },
+    {
+      "dist": 600,
+      "cell": 8,
+      "bpp": 1,
+      "ser": 0.0,
+      "ok": true,
+      "capacity_bytes": 3320
+    },
+    {
+      "dist": 600,
+      "cell": 8,
+      "bpp": 2,
+      "ser": 0.0,
+      "ok": true,
+      "capacity_bytes": 6652
+    },
+    {
+      "dist": 600,
+      "cell": 12,
+      "bpp": 1,
+      "ser": 0.0,
+      "ok": true,
+      "capacity_bytes": 1459
+    },
+    {
+      "dist": 600,
+      "cell": 12,
+      "bpp": 2,
+      "ser": 0.0,
+      "ok": true,
+      "capacity_bytes": 2930
+    },
+    {
+      "dist": 800,
+      "cell": 3,
+      "bpp": 1,
+      "ser": 0.08638354760130833,
+      "ok": false,
+      "capacity_bytes": 23644
+    },
+    {
+      "dist": 800,
+      "cell": 3,
+      "bpp": 2,
+      "ser": 0.6201353772014647,
+      "ok": false,
+      "capacity_bytes": 47300
+    },
+    {
+      "dist": 800,
+      "cell": 4,
+      "bpp": 1,
+      "ser": 0.0023165516206482594,
+      "ok": false,
+      "capacity_bytes": 13316
+    },
+    {
+      "dist": 800,
+      "cell": 4,
+      "bpp": 2,
+      "ser": 0.3218506152460984,
+      "ok": false,
+      "capacity_bytes": 26644
+    },
+    {
+      "dist": 800,
+      "cell": 6,
+      "bpp": 1,
+      "ser": 0.0,
+      "ok": true,
+      "capacity_bytes": 5873
+    },
+    {
+      "dist": 800,
+      "cell": 6,
+      "bpp": 2,
+      "ser": 0.03047744456715657,
+      "ok": false,
+      "capacity_bytes": 11759
+    },
+    {
+      "dist": 800,
+      "cell": 8,
+      "bpp": 1,
+      "ser": 0.0,
+      "ok": true,
+      "capacity_bytes": 3320
+    },
+    {
+      "dist": 800,
+      "cell": 8,
+      "bpp": 2,
+      "ser": 0.0,
+      "ok": true,
+      "capacity_bytes": 6652
+    },
+    {
+      "dist": 800,
+      "cell": 12,
+      "bpp": 1,
+      "ser": 0.0,
+      "ok": true,
+      "capacity_bytes": 1459
+    },
+    {
+      "dist": 800,
+      "cell": 12,
+      "bpp": 2,
+      "ser": 0.0,
+      "ok": true,
+      "capacity_bytes": 2930
+    },
+    {
+      "dist": 1100,
+      "cell": 3,
+      "bpp": 1,
+      "ser": 0.19660341666270365,
+      "ok": false,
+      "capacity_bytes": 23644
+    },
+    {
+      "dist": 1100,
+      "cell": 3,
+      "bpp": 2,
+      "ser": 0.5851655755116275,
+      "ok": false,
+      "capacity_bytes": 47300
+    },
+    {
+      "dist": 1100,
+      "cell": 4,
+      "bpp": 1,
+      "ser": 0.03853728991596639,
+      "ok": false,
+      "capacity_bytes": 13316
+    },
+    {
+      "dist": 1100,
+      "cell": 4,
+      "bpp": 2,
+      "ser": 0.4787289915966387,
+      "ok": false,
+      "capacity_bytes": 26644
+    },
+    {
+      "dist": 1100,
+      "cell": 6,
+      "bpp": 1,
+      "ser": 0.0,
+      "ok": true,
+      "capacity_bytes": 5873
+    },
+    {
+      "dist": 1100,
+      "cell": 6,
+      "bpp": 2,
+      "ser": 0.2110695777758899,
+      "ok": false,
+      "capacity_bytes": 11759
+    },
+    {
+      "dist": 1100,
+      "cell": 8,
+      "bpp": 1,
+      "ser": 0.0,
+      "ok": true,
+      "capacity_bytes": 3320
+    },
+    {
+      "dist": 1100,
+      "cell": 8,
+      "bpp": 2,
+      "ser": 0.005214585834333734,
+      "ok": false,
+      "capacity_bytes": 6652
+    },
+    {
+      "dist": 1100,
+      "cell": 12,
+      "bpp": 1,
+      "ser": 0.0,
+      "ok": true,
+      "capacity_bytes": 1459
+    },
+    {
+      "dist": 1100,
+      "cell": 12,
+      "bpp": 2,
+      "ser": 0.0,
+      "ok": true,
+      "capacity_bytes": 2930
+    }
+  ],
+  "tilt": [
+    {
+      "yaw": 0,
+      "roll": 0,
+      "pitch": 0,
+      "ok": true,
+      "ser": 0.0
+    },
+    {
+      "yaw": 8,
+      "roll": 0,
+      "pitch": 0,
+      "ok": true,
+      "ser": 0.0
+    },
+    {
+      "yaw": 15,
+      "roll": 0,
+      "pitch": 0,
+      "ok": true,
+      "ser": 0.0
+    },
+    {
+      "yaw": 22,
+      "roll": 0,
+      "pitch": 0,
+      "ok": false,
+      "ser": 0.0015381152460984394
+    },
+    {
+      "yaw": 0,
+      "roll": 8,
+      "pitch": 0,
+      "ok": true,
+      "ser": 0.0
+    },
+    {
+      "yaw": 0,
+      "roll": 16,
+      "pitch": 0,
+      "ok": true,
+      "ser": 0.0
+    },
+    {
+      "yaw": 10,
+      "roll": 8,
+      "pitch": 0,
+      "ok": true,
+      "ser": 0.0
+    },
+    {
+      "yaw": 12,
+      "roll": 8,
+      "pitch": 4,
+      "ok": true,
+      "ser": 0.0
+    }
+  ],
+  "rs": [
+    {
+      "dist": 450,
+      "ser": 0.0,
+      "raw_crc_ok": true,
+      "rs_blocks": 52,
+      "rs_corrected_bytes": 0,
+      "rs_ok": true
+    },
+    {
+      "dist": 500,
+      "ser": 0.0,
+      "raw_crc_ok": true,
+      "rs_blocks": 52,
+      "rs_corrected_bytes": 0,
+      "rs_ok": true
+    },
+    {
+      "dist": 600,
+      "ser": 0.0,
+      "raw_crc_ok": true,
+      "rs_blocks": 52,
+      "rs_corrected_bytes": 0,
+      "rs_ok": true
+    },
+    {
+      "dist": 800,
+      "ser": 0.002504126650660264,
+      "raw_crc_ok": false,
+      "rs_blocks": 52,
+      "rs_corrected_bytes": 241,
+      "rs_ok": true
+    }
+  ],
+  "e2e": {
+    "bytes": 142808,
+    "frames": 13,
+    "k_data_per_frame": 11596,
+    "ok": true,
+    "sha": "8ca1b2786c32d286"
+  }
+}

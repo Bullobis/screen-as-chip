@@ -1,0 +1,116 @@
+{
+  "cases": [
+    {
+      "W": 1920,
+      "H": 1080,
+      "levels": 2,
+      "bits_per_px": 1,
+      "payload_bytes": 253222,
+      "capacity_bytes": 253222,
+      "bit_errors": 0,
+      "ber": 0.0,
+      "pixel_mismatch": 0,
+      "crc_ok": true,
+      "byte_exact": true
+    },
+    {
+      "W": 3840,
+      "H": 2160,
+      "levels": 2,
+      "bits_per_px": 1,
+      "payload_bytes": 1024822,
+      "capacity_bytes": 1024822,
+      "bit_errors": 0,
+      "ber": 0.0,
+      "pixel_mismatch": 0,
+      "crc_ok": true,
+      "byte_exact": true
+    },
+    {
+      "W": 1920,
+      "H": 1080,
+      "levels": 2,
+      "bits_per_px": 1,
+      "payload_bytes": 253222,
+      "capacity_bytes": 253222,
+      "bit_errors": 0,
+      "ber": 0.0,
+      "pixel_mismatch": 0,
+      "crc_ok": true,
+      "byte_exact": true
+    },
+    {
+      "W": 1920,
+      "H": 1080,
+      "levels": 4,
+      "bits_per_px": 2,
+      "payload_bytes": 506454,
+      "capacity_bytes": 506454,
+      "bit_errors": 0,
+      "ber": 0.0,
+      "pixel_mismatch": 0,
+      "crc_ok": true,
+      "byte_exact": true
+    },
+    {
+      "W": 1920,
+      "H": 1080,
+      "levels": 8,
+      "bits_per_px": 3,
+      "payload_bytes": 759686,
+      "capacity_bytes": 759686,
+      "bit_errors": 0,
+      "ber": 0.0,
+      "pixel_mismatch": 0,
+      "crc_ok": true,
+      "byte_exact": true
+    },
+    {
+      "W": 1920,
+      "H": 1080,
+      "levels": 16,
+      "bits_per_px": 4,
+      "payload_bytes": 1012918,
+      "capacity_bytes": 1012918,
+      "bit_errors": 0,
+      "ber": 0.0,
+      "pixel_mismatch": 0,
+      "crc_ok": true,
+      "byte_exact": true
+    },
+    {
+      "W": 1920,
+      "H": 1080,
+      "levels": 64,
+      "bits_per_px": 6,
+      "payload_bytes": 1519382,
+      "capacity_bytes": 1519382,
+      "bit_errors": 0,
+      "ber": 0.0,
+      "pixel_mismatch": 0,
+      "crc_ok": true,
+      "byte_exact": true
+    },
+    {
+      "W": 1920,
+      "H": 1080,
+      "levels": 256,
+      "bits_per_px": 8,
+      "payload_bytes": 2025846,
+      "capacity_bytes": 2025846,
+      "bit_errors": 0,
+      "ber": 0.0,
+      "pixel_mismatch": 0,
+      "crc_ok": true,
+      "byte_exact": true
+    }
+  ],
+  "rgb": {
+    "channels_decoded_ok": [
+      true,
+      true,
+      true
+    ],
+    "payload_bytes_per_channel": 200000
+  }
+}

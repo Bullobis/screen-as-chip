@@ -1,0 +1,159 @@
+{
+  "a": 11843222,
+  "b": 2837353,
+  "bits": 24,
+  "result": 14680575,
+  "correct": true,
+  "all_readback_match": true,
+  "log": [
+    {
+      "tick": 0,
+      "done_count": 0,
+      "state_from_screen": true
+    },
+    {
+      "tick": 1,
+      "active_col": 0,
+      "done_count": 1,
+      "readback_matches": true
+    },
+    {
+      "tick": 2,
+      "active_col": 0,
+      "done_count": 2,
+      "readback_matches": true
+    },
+    {
+      "tick": 3,
+      "active_col": 0,
+      "done_count": 3,
+      "readback_matches": true
+    },
+    {
+      "tick": 4,
+      "active_col": 0,
+      "done_count": 4,
+      "readback_matches": true
+    },
+    {
+      "tick": 5,
+      "active_col": 0,
+      "done_count": 5,
+      "readback_matches": true
+    },
+    {
+      "tick": 6,
+      "active_col": 0,
+      "done_count": 6,
+      "readback_matches": true
+    },
+    {
+      "tick": 7,
+      "active_col": 0,
+      "done_count": 7,
+      "readback_matches": true
+    },
+    {
+      "tick": 8,
+      "active_col": 0,
+      "done_count": 8,
+      "readback_matches": true
+    },
+    {
+      "tick": 9,
+      "active_col": 0,
+      "done_count": 9,
+      "readback_matches": true
+    },
+    {
+      "tick": 10,
+      "active_col": 0,
+      "done_count": 10,
+      "readback_matches": true
+    },
+    {
+      "tick": 11,
+      "active_col": 0,
+      "done_count": 11,
+      "readback_matches": true
+    },
+    {
+      "tick": 12,
+      "active_col": 0,
+      "done_count": 12,
+      "readback_matches": true
+    },
+    {
+      "tick": 13,
+      "active_col": 0,
+      "done_count": 13,
+      "readback_matches": true
+    },
+    {
+      "tick": 14,
+      "active_col": 0,
+      "done_count": 14,
+      "readback_matches": true
+    },
+    {
+      "tick": 15,
+      "active_col": 0,
+      "done_count": 15,
+      "readback_matches": true
+    },
+    {
+      "tick": 16,
+      "active_col": 0,
+      "done_count": 16,
+      "readback_matches": true
+    },
+    {
+      "tick": 17,
+      "active_col": 0,
+      "done_count": 17,
+      "readback_matches": true
+    },
+    {
+      "tick": 18,
+      "active_col": 0,
+      "done_count": 18,
+      "readback_matches": true
+    },
+    {
+      "tick": 19,
+      "active_col": 0,
+      "done_count": 19,
+      "readback_matches": true
+    },
+    {
+      "tick": 20,
+      "active_col": 0,
+      "done_count": 20,
+      "readback_matches": true
+    },
+    {
+      "tick": 21,
+      "active_col": 0,
+      "done_count": 21,
+      "readback_matches": true
+    },
+    {
+      "tick": 22,
+      "active_col": 0,
+      "done_count": 22,
+      "readback_matches": true
+    },
+    {
+      "tick": 23,
+      "active_col": 0,
+      "done_count": 23,
+      "readback_matches": true
+    },
+    {
+      "tick": 24,
+      "active_col": 0,
+      "done_count": 24,
+      "readback_matches": true
+    }
+  ]
+}

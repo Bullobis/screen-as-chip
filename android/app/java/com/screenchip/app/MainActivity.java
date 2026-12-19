@@ -1,0 +1,824 @@
+package com.screenchip.app;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.database.Cursor;
+import android.graphics.Color;
+import android.graphics.Rect;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.OpenableColumns;
+import android.text.InputType;
+import android.util.DisplayMetrics;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.util.Locale;
+
+/**
+ * 屏幕芯片 ScreenChip —— 把手机屏幕当成一块“原生像素”的并行存储 / 运算面板。
+ *   · 文件：选一个小文件 -> 按本机屏幕真实像素分辨率生成白框像素网格 -> 全屏循环播放（给另一台手机拍）
+ *   · 文字：输入一段文字，同样编码成全屏帧播放
+ *   · 计算：屏幕元胞自动机加法器，一帧 = 一个节拍，进位每拍爬一格
+ * 屏幕像素由系统 WindowMetrics 实时读出；横竖屏、挖孔、不同分辨率都自动适配。
+ */
+public class MainActivity extends Activity {
+    // 配色
+    static final int C_BG = 0xFF0F1116, C_FG = 0xFFE8E8EE, C_SUB = 0xFF9A9AA8, C_ACC = 0xFF5B9DFF;
+    static final int C_OK = 0xFF39D98A, C_WARN = 0xFFFFB020, C_PANEL = 0xFF1A1F28, C_CHIP_OFF = 0xFF1E2430;
+
+    static final int[] CELLS = {1, 2, 4, 6, 8, 12};
+    static final int[] HOLDS = {250, 450, 800};
+    static final int[] BITS = {8, 16, 24};
+    static final int REQ_PICK = 1001;
+
+    final Handler ui = new Handler(Looper.getMainLooper());
+
+    FrameLayout root, panelHost, playOverlay;
+    LinearLayout mainBox, tabRow, cellRow, holdRow, bitRow;
+    View[] panels = new View[5];
+    TextView[] tabs = new TextView[5];
+    TextView screenInfo, fileInfo, playBadge, computeStatus, textInfo;
+    PixelView pixelView;
+    AdderView adderView;
+    EditText etText, etA, etB;
+    int mode = 0;
+
+    // 设备屏幕信息
+    int fullW = 1080, fullH = 1920, dpi = 400;
+    float refreshHz = 60f;
+
+    // 待发送内容与设置
+    String pendingName = null;
+    byte[] pendingData = null;
+    int cellPref = 1, holdMs = 450, computeBits = 16;   // 默认 1 px/格：每个屏幕像素都是 1 bit（全像素）
+
+    // 播放状态
+    boolean playing = false;
+    int playIdx = 0;
+    FrameCodec.Encoded playEnc;
+
+    // 计算状态
+    boolean autoLoop = false;
+    long compA = 0, compB = 0;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        getWindow().setBackgroundDrawableResource(android.R.color.black);
+        buildUi();
+        detectDisplay();
+        refreshScreenInfo();
+        setMode(0);
+    }
+
+    // ============================================================ 屏幕像素检测
+    private void detectDisplay() {
+        WindowManager wm = getWindowManager();
+        int w, h;
+        if (Build.VERSION.SDK_INT >= 30) {
+            Rect b = wm.getMaximumWindowMetrics().getBounds();
+            w = b.width();
+            h = b.height();
+        } else {
+            DisplayMetrics dm = new DisplayMetrics();
+            wm.getDefaultDisplay().getRealMetrics(dm);
+            w = dm.widthPixels;
+            h = dm.heightPixels;
+        }
+        // 应用锁横屏：如果设备上报的是竖屏原始尺寸，交换成长边在前
+        if (w < h) {
+            int t = w;
+            w = h;
+            h = t;
+        }
+        fullW = w;
+        fullH = h;
+        dpi = getResources().getDisplayMetrics().densityDpi;
+        try {
+            refreshHz = wm.getDefaultDisplay().getRefreshRate();
+        } catch (Exception e) {
+            refreshHz = 60f;
+        }
+    }
+
+    /** 选一个当前屏幕能放下的几何：优先 cellPref，放不下就逐级减小格子。 */
+    private FrameCodec.Geom geomFor(int w, int h, int cellWanted) {
+        for (int c = cellWanted; c >= 1; c--) {
+            try {
+                return new FrameCodec.Geom(w, h, c);
+            } catch (Exception ignored) {
+            }
+        }
+        return null;
+    }
+
+    private String geomLine(FrameCodec.Geom g) {
+        if (g == null) return "";
+        return "→ 格子 " + g.cell + " px · 网格 " + g.cols + "×" + g.rows + "（" + (g.rows * g.cols) + " 格）· "
+                + g.kData + " B/帧（" + g.nBlocks + " 块 RS）· 最多 " + FrameCodec.MAX_FRAMES + " 帧";
+    }
+
+    /** 全屏播放时的画布高度 = 屏幕像素高 − 顶部 30dp 状态条（状态条在画布之外，不遮挡白框）。 */
+    private int canvasH() {
+        return Math.max(240, fullH - dp(30));
+    }
+
+    private void refreshScreenInfo() {
+        FrameCodec.Geom g = geomFor(fullW, canvasH(), cellPref);
+        String s = String.format(Locale.US,
+                "已识别屏幕：%d × %d px · %d dpi · %.0f Hz（全屏画布 %d × %d）\n%s",
+                fullW, fullH, dpi, refreshHz, fullW, canvasH(), geomLine(g));
+        if (g != null) {
+            long t = Math.max(1, g.cell);
+            s += "\n单帧 1 bit/格；1 格占 " + (t * t) + " 个设备像素（屏幕像素利用率 " + String.format(Locale.US, "%.0f%%", 100.0 / (t * t))
+                    + "；1 px = 每个 LED 都用上，需要 50MP 高像素模式贴近拍；普通 12MP 相机建议 4~8 px）";
+        }
+        screenInfo.setText(s);
+        updatePendingInfo();
+    }
+
+    // ============================================================ UI 构建
+    private int dp(float v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    private GradientDrawable round(int fill, int radiusDp, int strokeColor, int strokeDp) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(fill);
+        d.setCornerRadius(dp(radiusDp));
+        if (strokeDp > 0) d.setStroke(dp(strokeDp), strokeColor);
+        return d;
+    }
+
+    private TextView tv(String text, float sp, int color) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(sp);
+        t.setTextColor(color);
+        t.setLineSpacing(dp(2), 1f);
+        return t;
+    }
+
+    private Button btn(String text, boolean primary) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextSize(15);
+        b.setTextColor(primary ? 0xFF0F1116 : C_FG);
+        b.setBackground(round(primary ? C_ACC : C_CHIP_OFF, 10, primary ? C_ACC : 0xFF303848, 1));
+        b.setStateListAnimator(null);
+        b.setPadding(dp(14), dp(8), dp(14), dp(8));
+        return b;
+    }
+
+    private TextView chip(String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(13);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(12), dp(6), dp(12), dp(6));
+        return t;
+    }
+
+    private void styleChip(TextView t, boolean on) {
+        t.setTextColor(on ? 0xFF0F1116 : 0xFFC9C9D4);
+        t.setBackground(round(on ? C_ACC : C_CHIP_OFF, 16, on ? C_ACC : 0xFF303848, 1));
+    }
+
+    private void buildUi() {
+        root = new FrameLayout(this);
+        root.setBackgroundColor(C_BG);
+
+        mainBox = new LinearLayout(this);
+        mainBox.setOrientation(LinearLayout.VERTICAL);
+        mainBox.setPadding(dp(14), dp(10), dp(14), dp(10));
+
+        // 标题区（横屏高度有限，压成两行）
+        LinearLayout titleBox = new LinearLayout(this);
+        titleBox.setOrientation(LinearLayout.VERTICAL);
+        TextView title = tv("屏幕芯片  ScreenChip", 18, C_FG);
+        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        titleBox.addView(title);
+        titleBox.addView(tv("手机屏幕 = 一块“原生像素”的并行存储 / 运算面板；另一台手机拍照当读卡器", 10, C_SUB));
+        mainBox.addView(titleBox);
+
+        screenInfo = tv("", 10.5f, C_ACC);
+        screenInfo.setLineSpacing(0, 1.0f);
+        screenInfo.setPadding(0, dp(2), 0, dp(4));
+        mainBox.addView(screenInfo);
+
+        // 标签栏
+        tabRow = new LinearLayout(this);
+        tabRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[] names = {"文件", "文字", "计算", "接收", "说明"};
+        for (int i = 0; i < 5; i++) {
+            final int idx = i;
+            TextView t = tv(names[i], 14, C_FG);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(dp(4), dp(7), dp(4), dp(7));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.setMargins(dp(3), 0, dp(3), 0);
+            t.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    setMode(idx);
+                }
+            });
+            tabs[i] = t;
+            tabRow.addView(t, lp);
+        }
+        mainBox.addView(tabRow);
+
+        panelHost = new FrameLayout(this);
+        mainBox.addView(panelHost, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        panels[0] = wrapScroll(buildFilePanel());
+        panels[1] = wrapScroll(buildTextPanel());
+        panels[2] = wrapScroll(buildComputePanel());
+        panels[3] = wrapScroll(buildRecvPanel());
+        panels[4] = buildAboutPanel();
+        for (View p : panels) {
+            panelHost.addView(p, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        root.addView(mainBox, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // 播放层：顶部状态条 + PixelView（互不遮挡，白框完整可见）
+        playOverlay = new FrameLayout(this);
+        playOverlay.setBackgroundColor(Color.BLACK);
+        playOverlay.setVisibility(View.GONE);
+        LinearLayout playCol = new LinearLayout(this);
+        playCol.setOrientation(LinearLayout.VERTICAL);
+        playCol.setBackgroundColor(Color.BLACK);
+        playBadge = tv("", 12, 0xFFB8BCC8);
+        playBadge.setPadding(dp(10), 0, dp(10), 0);
+        playBadge.setGravity(Gravity.CENTER_VERTICAL);
+        playBadge.setSingleLine(true);
+        playCol.addView(playBadge, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(30)));
+        pixelView = new PixelView(this);
+        playCol.addView(pixelView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        playOverlay.addView(playCol, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        playOverlay.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                stopPlay();
+            }
+        });
+        root.addView(playOverlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        setContentView(root);
+    }
+
+    private View buildFilePanel() {
+        LinearLayout p = vbox();
+        p.addView(tv("① 选一个小文件，App 把它切成多帧、每帧做 Reed-Solomon 纠错，再按屏幕原生像素画成白框像素网格。\n② 全屏循环播放；另一台手机用本 App 的「接收」页（或电脑上的 phone_receiver.py）对着屏幕拍照/录像即可读回，接收端自动识别网格尺寸。", 12, C_SUB));
+
+        Button pick = btn("① 选择文件（本机存储）", false);
+        pick.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                pickFile();
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(8), 0, 0);
+        p.addView(pick, lp);
+
+        fileInfo = tv("还没有选择文件。", 12, C_FG);
+        fileInfo.setPadding(0, dp(8), 0, dp(4));
+        p.addView(fileInfo);
+
+        // 格子边长
+        cellRow = new LinearLayout(this);
+        cellRow.setOrientation(LinearLayout.HORIZONTAL);
+        cellRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView lab = tv("格子边长：", 12, C_SUB);
+        cellRow.addView(lab);
+        for (int i = 0; i < CELLS.length; i++) {
+            final int c = CELLS[i];
+            TextView t = chip(c + " px");
+            t.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    cellPref = c;
+                    refreshChips();
+                    refreshScreenInfo();
+                }
+            });
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            clp.setMargins(dp(3), 0, dp(3), 0);
+            cellRow.addView(t, clp);
+        }
+        p.addView(cellRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        holdRow = new LinearLayout(this);
+        holdRow.setOrientation(LinearLayout.HORIZONTAL);
+        holdRow.setGravity(Gravity.CENTER_VERTICAL);
+        holdRow.addView(tv("每帧停留：", 12, C_SUB));
+        for (int i = 0; i < HOLDS.length; i++) {
+            final int h = HOLDS[i];
+            TextView t = chip(String.format(Locale.US, "%.2f s", h / 1000f));
+            t.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    holdMs = h;
+                    refreshChips();
+                    updatePendingInfo();
+                }
+            });
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            clp.setMargins(dp(3), 0, dp(3), 0);
+            holdRow.addView(t, clp);
+        }
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hlp.setMargins(0, dp(6), 0, 0);
+        p.addView(holdRow, hlp);
+
+        Button play = btn("② 全屏播放 ▶", true);
+        play.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                startPlay();
+            }
+        });
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        plp.setMargins(0, dp(10), 0, 0);
+        p.addView(play, plp);
+
+        p.addView(tv("提示：格子越小容量越大但越难拍清。1 px/格 = 每个 LED 1 bit，全屏 2400×1080 一帧 265 KiB、16 帧 4.1 MB，但要 50MP 高像素模式贴近（约 12 cm）且镜头很锐才能读回；2 px/格（63 KiB/帧）在 50MP 下比较稳；普通 12MP 相机选 4~8 px、距离 13~25 cm。全屏后点一下屏幕即停止。", 11, C_SUB));
+        return p;
+    }
+
+    private View buildTextPanel() {
+        LinearLayout p = vbox();
+        p.addView(tv("输入一段文字（按 UTF-8 存成 note.txt），编码成全屏像素帧播放。手机上几 KB 的文字 1 帧就够。", 12, C_SUB));
+        etText = new EditText(this);
+        etText.setText("把屏幕当芯片：这段文字现在存在手机屏幕的像素格子里，由另一台手机的相机读回去。\n—— ScreenChip");
+        etText.setTextSize(14);
+        etText.setTextColor(C_FG);
+        etText.setHintTextColor(C_SUB);
+        etText.setBackground(round(C_PANEL, 8, 0xFF303848, 1));
+        etText.setPadding(dp(10), dp(8), dp(10), dp(8));
+        etText.setGravity(Gravity.TOP);
+        etText.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        etText.setMinLines(4);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(8), 0, 0);
+        p.addView(etText, lp);
+
+        textInfo = tv("", 12, C_SUB);
+        textInfo.setPadding(0, dp(6), 0, dp(2));
+        p.addView(textInfo);
+
+        Button gen = btn("生成并全屏播放 ▶", true);
+        gen.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                String s = etText.getText().toString();
+                if (s.length() == 0) {
+                    toast("先输入一些文字");
+                    return;
+                }
+                byte[] data = s.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                pendingName = "note.txt";
+                pendingData = data;
+                updatePendingInfo();
+                startPlay();
+            }
+        });
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        glp.setMargins(0, dp(8), 0, 0);
+        p.addView(gen, glp);
+        return p;
+    }
+
+    private View buildComputePanel() {
+        LinearLayout p = vbox();
+        p.addView(tv("屏幕元胞自动机加法器：每个格子是一个 1 bit 元胞，列 = 一个二进制位，行 = A / B / 进位 / 和 / 完成。一帧 = 一个时钟节拍，进位波从最低位（最右列）向最高位爬一格；节拍之间的状态只存在像素网格里。", 12, C_SUB));
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        etA = numEdit("12345");
+        etB = numEdit("6789");
+        row.addView(etA, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView plus = tv(" + ", 20, C_FG);
+        row.addView(plus);
+        row.addView(etB, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.setMargins(0, dp(8), 0, 0);
+        p.addView(row, rlp);
+
+        bitRow = new LinearLayout(this);
+        bitRow.setOrientation(LinearLayout.HORIZONTAL);
+        bitRow.setGravity(Gravity.CENTER_VERTICAL);
+        bitRow.addView(tv("位宽：", 12, C_SUB));
+        for (int i = 0; i < BITS.length; i++) {
+            final int b = BITS[i];
+            TextView t = chip(b + " 位");
+            t.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    computeBits = b;
+                    refreshChips();
+                }
+            });
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            clp.setMargins(dp(3), 0, dp(3), 0);
+            bitRow.addView(t, clp);
+        }
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.setMargins(0, dp(6), 0, 0);
+        p.addView(bitRow, blp);
+
+        Button go = btn("开始计算 ▶（循环演示）", true);
+        go.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                startCompute();
+            }
+        });
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        glp.setMargins(0, dp(8), 0, dp(4));
+        p.addView(go, glp);
+
+        computeStatus = tv("输入两个非负整数，点“开始计算”。", 13, C_FG);
+        p.addView(computeStatus);
+
+        adderView = new AdderView(this);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(190));
+        alp.setMargins(0, dp(4), 0, dp(6));
+        p.addView(adderView, alp);
+        return p;
+    }
+
+    private EditText numEdit(String def) {
+        EditText e = new EditText(this);
+        e.setText(def);
+        e.setTextSize(15);
+        e.setTextColor(C_FG);
+        e.setInputType(InputType.TYPE_CLASS_NUMBER);
+        e.setBackground(round(C_PANEL, 8, 0xFF303848, 1));
+        e.setPadding(dp(10), dp(8), dp(10), dp(8));
+        return e;
+    }
+
+
+    private View buildRecvPanel() {
+        LinearLayout p = vbox();
+        p.addView(tv("「接收」= 用本机相机当读卡器：另一台手机全屏播放像素帧，本 App 打开后置摄像头实时解码（自动识别格子大小/列数/行数，自动纠错），收齐全部帧后还原文件并校验 SHA-256。", 12, C_SUB));
+        Button open = btn("打开相机扫屏解码 📷", true);
+        open.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, CamActivity.class));
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(10), 0, 0);
+        p.addView(open, lp);
+        p.addView(tv("能读到什么取决于相机：\n· 12 MP 主摄（4032×3024 的 YUV 流）：屏幕占满画面时约 1.7 相机像素/屏幕像素 → cell 4 px 可读（约 6.7 相机像素/格），8 px 很轻松，更远/更糊也能读。\n· 1~2 px 的小格需要 50 MP 高像素（8160 px 宽）且近距离（约 12 cm）——手机相机的 YUV 预览流一般给不到 50 MP，所以本页最实用的还是 4~8 px 格；1~2 px 可用 50 MP 照片 + phone_receiver.py 在电脑上解。\n· 相机流分辨率取本机支持的最大 YUV 尺寸（上限约 13 MP）；解码约 0.3~1 秒/帧，编码端每帧停留 450 ms 时请多等几轮。", 11, C_SUB));
+        return p;
+    }
+
+    private View buildAboutPanel() {
+        ScrollView sv = new ScrollView(this);
+        TextView t = tv("", 12, 0xFFC9C9D4);
+        t.setPadding(0, dp(8), 0, 0);
+        t.setText("【屏幕帧格式 v2（几何自适应）】\n"
+                + "· 读出本机窗口的真实像素尺寸 W×H（例如 2400×1080），格子边长 c 可选 1 / 2 / 4 / 6 / 8 / 12 px，默认 1 px。\n"
+                + "· 网格 cols = W/c − 32，rows = H/c − 32；外黑边 6c、白色定位框 4c、黑隔断 6c。\n"
+                + "· 每个格子占 c×c 个设备像素、存 1 bit；c=1 时每个屏幕像素都是 1 bit（屏幕像素利用率 100%），2400×1080 一帧 265 KiB、16 帧 4.1 MB；c=4 时一帧 14.7 KiB。\n"
+                + "· 1:1 原生绘制、不缩放；帧头 128 bit：magic 0xC0DE、帧号、总帧数、载荷比特数、CRC32、cols、rows、tag 0xA2。\n"
+                + "· 载荷：分块 Reed-Solomon(255,223) 纠错码，每帧 12.5% 校验开销；文件清单：文件名 + 长度 + SHA-256 + 数据；最多 16 帧。\n\n"
+                + "【接收端】\n"
+                + "· 本 App「接收」页：Camera2 取 YUV 帧的 Y 通道 → Otsu 二值化 → 亮边界点 PCA 直线拟合求亚像素四角 → 单应性拉正 → 盲同步枚举 cols 读帧头 → 逐格 5 点采样 + 21×21 局部归一化 → RS 纠错 → 拼回文件（SHA-256 校验）→ 写到 Android/data/com.screenchip.app/files/Download/ScreenChip/。\n"
+                + "· 电脑端：python3 src/phone_receiver.py 你的照片_or_录像.mp4 -o recovered（同样自动识别几何）。\n\n"
+                + "【全像素到底能不能读到（实测，模拟）】\n"
+                + "· 1 px/格：50MP 高像素（3.4 相机像素/屏幕像素）且镜头模糊 σ≤0.5 相机像素、距离约 11.6 cm 时可解（SER 0）；σ=1.0 时 SER 1.4~3.4% 失败；50MP 下距离 13 cm 也失败（3.0 相机像素/格 不够）。12MP 相机最多 1.68 相机像素/屏幕像素，1 px 格必然读不出。\n"
+                + "· 2 px/格：50MP 11.6~15 cm、σ≤1.0 稳定可解（SER 0），一帧 63 KiB、16 帧 1.0 MB。\n"
+                + "· 4 px/格：12MP 主摄 13~20 cm、带 0.8° 滚转 + 0.4° 俯仰也能解（App 内相机解码已用模拟照片验证）。\n"
+                + "· 结论：想“把每个 LED 都用上”就用 1 px/格，但只有 50MP 高像素 + 很近 + 很锐才读得回；日常最实用的是 2~8 px。\n\n"
+                + "【计算模式】\n"
+                + "元胞自动机加法器：24 位加法 = 24 个节拍 = 24 帧；60 Hz 下约 2.5 次/秒。\n\n"
+                + "ScreenChip 1.1 · 纯本地离线运行 · 不上传任何数据 · 仅「接收」页需要相机权限（文件通过系统选择器授权读取）");
+        sv.addView(t);
+        return sv;
+    }
+
+    private ScrollView wrapScroll(View content) {
+        ScrollView sv = new ScrollView(this);
+        sv.setFillViewport(true);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.addView(content, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return sv;
+    }
+
+    private LinearLayout vbox() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(0, dp(8), 0, 0);
+        return l;
+    }
+
+    private void refreshChips() {
+        int n = cellRow.getChildCount();
+        for (int i = 1; i < n; i++) styleChip((TextView) cellRow.getChildAt(i), CELLS[i - 1] == cellPref);
+        for (int i = 1; i < holdRow.getChildCount(); i++) styleChip((TextView) holdRow.getChildAt(i), HOLDS[i - 1] == holdMs);
+        for (int i = 1; i < bitRow.getChildCount(); i++) styleChip((TextView) bitRow.getChildAt(i), BITS[i - 1] == computeBits);
+    }
+
+    private void setMode(int m) {
+        if (mode == 2 && m != 2) {
+            autoLoop = false;
+            ui.removeCallbacks(computeStep);
+            ui.removeCallbacks(computeRestart);
+        }
+        mode = m;
+        for (int i = 0; i < 5; i++) {
+            panels[i].setVisibility(i == m ? View.VISIBLE : View.GONE);
+            tabs[i].setTextColor(i == m ? 0xFF0F1116 : 0xFFC9C9D4);
+            tabs[i].setBackground(round(i == m ? C_ACC : C_CHIP_OFF, 18, 0, 0));
+            tabs[i].setTypeface(null, i == m ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+        }
+        refreshChips();
+    }
+
+    private void toast(String s) {
+        Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
+    }
+
+    // ============================================================ 文件选择
+    private void pickFile() {
+        try {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            startActivityForResult(i, REQ_PICK);
+        } catch (Exception e) {
+            toast("系统没有可用的文件选择器");
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_PICK || resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        String name = "file.bin";
+        try {
+            Cursor c = getContentResolver().query(uri, null, null, null, null);
+            if (c != null) {
+                int ci = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (c.moveToFirst() && ci >= 0) {
+                    String nm = c.getString(ci);
+                    if (nm != null && nm.length() > 0) name = nm;
+                }
+                c.close();
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            InputStream in = getContentResolver().openInputStream(uri);
+            if (in == null) {
+                toast("打不开这个文件");
+                return;
+            }
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n, total = 0;
+            while ((n = in.read(buf)) > 0) {
+                total += n;
+                if (total > 5 * 1024 * 1024) break;     // 5 MB 硬上限（1 px 格 16 帧最多装 ~4.1 MB），防内存爆
+                bo.write(buf, 0, n);
+            }
+            in.close();
+            pendingName = name;
+            pendingData = bo.toByteArray();
+            updatePendingInfo();
+        } catch (Exception e) {
+            toast("读取失败：" + e.getMessage());
+        }
+    }
+
+    /** 刷新“待发送文件”的信息：帧数、容量上限、SHA-256 前 16 位、预计时长。 */
+    private void updatePendingInfo() {
+        if (fileInfo == null) return;
+        FrameCodec.Geom g = geomFor(fullW, canvasH(), cellPref);
+        if (pendingData == null) {
+            fileInfo.setText("还没有选择文件。");
+            if (textInfo != null) textInfo.setText("");
+            return;
+        }
+        String h = hex16(FrameCodec.sha256(pendingData));
+        String base = "文件：" + pendingName + "  ·  " + pendingData.length + " 字节  ·  sha256:" + h;
+        if (g == null) {
+            fileInfo.setText(base + "\n当前屏幕放不下网格。");
+            return;
+        }
+        int max = FrameCodec.maxDataBytes(pendingName, g);
+        FrameCodec.Encoded enc = null;
+        String err = null;
+        try {
+            enc = FrameCodec.encode(pendingName, pendingData, g);
+        } catch (Exception e) {
+            err = e.getMessage();
+        }
+        if (enc == null) {
+            fileInfo.setText(base + "\n✗ " + (err != null ? err : "超出容量") + "\n（把格子调小或缩短文字可提高每帧容量；把格子调大更易拍清）");
+            if (textInfo != null) textInfo.setText("文字 " + pendingData.length + " 字节，超过当前格子下的上限（" + g.kData + " B/帧 × 16 帧）");
+            return;
+        }
+        int n = enc.coded.size();
+        float secs = n * holdMs / 1000f;
+        String s = base + "\n→ 共 " + n + " 帧 · 每帧 " + g.kData + " B 有效载荷 · 格子 " + g.cell + " px（" + g.cols + "×" + g.rows + " 格）· 播放一轮约 " + String.format(Locale.US, "%.1f", secs) + " s（每帧停 " + holdMs + " ms）";
+        fileInfo.setText(s);
+        if (textInfo != null) {
+            textInfo.setText("文字 " + pendingData.length + " 字节 → " + n + " 帧（格子 " + g.cell + " px，每帧 " + g.kData + " B）");
+        }
+    }
+
+    static String hex16(byte[] d) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 8 && i < d.length; i++) sb.append(String.format(Locale.US, "%02x", d[i] & 0xff));
+        return sb.toString();
+    }
+
+    // ============================================================ 全屏播放
+    private void enterImmersive() {
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        View d = getWindow().getDecorView();
+        d.setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        lp.screenBrightness = 1.0f;
+        getWindow().setAttributes(lp);
+    }
+
+    private void exitImmersive() {
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        View d = getWindow().getDecorView();
+        d.setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+        getWindow().setAttributes(lp);
+    }
+
+    private void startPlay() {
+        if (pendingData == null) {
+            toast("先选择文件，或在“文字”页输入内容");
+            return;
+        }
+        if (playing) return;
+        playing = true;
+        playOverlay.setVisibility(View.VISIBLE);
+        mainBox.setVisibility(View.GONE);
+        enterImmersive();
+        playBadge.setText("正在按屏幕像素准备像素帧…");
+        // 等沉浸式把系统栏收掉，窗口尺寸才是整块屏幕的像素
+        ui.postDelayed(new Runnable() {
+            public void run() {
+                if (playing) beginPlayLoop();
+            }
+        }, 220);
+    }
+
+    private void beginPlayLoop() {
+        int w = pixelView.getWidth(), h = pixelView.getHeight();
+        if (w <= 0 || h <= 0) {                        // 布局还没完成，稍后再试
+            ui.postDelayed(new Runnable() {
+                public void run() {
+                    if (playing) beginPlayLoop();
+                }
+            }, 120);
+            return;
+        }
+        // PixelView 的像素尺寸就是当前全屏窗口的原生像素（例如 2400×1050）：位图 1:1 铺进去，格子正好是 cell×cell 个设备像素
+        FrameCodec.Geom g = geomFor(w, h, cellPref);
+        if (g == null) {
+            toast("屏幕太小，放不下像素网格");
+            stopPlay();
+            return;
+        }
+        if (g.cell != cellPref) {
+            toast("当前屏幕方向下 " + cellPref + "px 格放不下，已自动改用 " + g.cell + "px");
+        }
+        FrameCodec.Encoded enc;
+        try {
+            enc = FrameCodec.encode(pendingName, pendingData, g);
+        } catch (Exception e) {
+            toast(e.getMessage());
+            stopPlay();
+            return;
+        }
+        playEnc = enc;
+        playIdx = 0;
+        pixelView.setGeom(g);
+        showFrame(0);
+        ui.removeCallbacks(playTick);
+        ui.postDelayed(playTick, holdMs);
+    }
+
+    private final Runnable playTick = new Runnable() {
+        public void run() {
+            if (!playing || playEnc == null) return;
+            int n = playEnc.coded.size();
+            playIdx = (playIdx + 1) % n;
+            showFrame(playIdx);
+            ui.postDelayed(this, holdMs);
+        }
+    };
+
+    private void showFrame(int i) {
+        int n = playEnc.coded.size();
+        FrameCodec.Geom g = playEnc.geom;
+        pixelView.show(playEnc.coded.get(i), i, n);
+        playBadge.setText("▶ " + playEnc.name + "  ·  帧 " + (i + 1) + "/" + n + "  ·  " + g.cols + "×" + g.rows + " 格 @" + g.cell + "px  ·  " + g.canvasW + "×" + g.canvasH + "  ·  轻触屏幕停止");
+    }
+
+    private void stopPlay() {
+        if (!playing) return;
+        playing = false;
+        ui.removeCallbacks(playTick);
+        playOverlay.setVisibility(View.GONE);
+        mainBox.setVisibility(View.VISIBLE);
+        exitImmersive();
+        updatePendingInfo();
+    }
+
+    // ============================================================ 计算模式（元胞自动机加法器）
+    private void startCompute() {
+        long a, b;
+        try {
+            a = Long.parseLong(etA.getText().toString().trim());
+            b = Long.parseLong(etB.getText().toString().trim());
+        } catch (Exception e) {
+            toast("请输入非负整数");
+            return;
+        }
+        long max = (1L << computeBits) - 1;
+        if (a < 0 || b < 0 || a > max || b > max) {
+            toast(computeBits + " 位模式下每个数要在 0 ~ " + max + " 之间");
+            return;
+        }
+        compA = a;
+        compB = b;
+        autoLoop = true;
+        adderView.load(a, b, computeBits);
+        computeStatus.setText("节拍 0 / " + computeBits + "　·　a = " + a + "，b = " + b);
+        ui.removeCallbacks(computeRestart);
+        ui.removeCallbacks(computeStep);
+        ui.postDelayed(computeStep, 300);
+    }
+
+    private final Runnable computeRestart = new Runnable() {
+        public void run() {
+            if (!autoLoop) return;
+            adderView.load(compA, compB, computeBits);
+            computeStatus.setText("重新开始　·　节拍 0 / " + computeBits);
+            ui.postDelayed(computeStep, 400);
+        }
+    };
+
+    private final Runnable computeStep = new Runnable() {
+        public void run() {
+            if (!autoLoop) return;
+            boolean done = adderView.tick();
+            if (!done) {
+                computeStatus.setText("节拍 " + adderView.getTick() + " / " + computeBits + "　·　正在处理第 " + adderView.getTick() + " 位（最低位起）");
+                ui.postDelayed(this, 280);
+            } else {
+                long r = adderView.getResult();
+                boolean ok = (r == compA + compB);
+                computeStatus.setText("✓ 完成：" + compA + " + " + compB + " = " + r
+                        + "\n读自像素网格的结果与整数加法" + (ok ? "一致" : "不一致（错误）")
+                        + "　·　" + computeBits + " 个节拍 = " + computeBits + " 帧");
+                ui.removeCallbacks(computeRestart);
+                ui.postDelayed(computeRestart, 2000);
+            }
+        }
+    };
+
+    // ============================================================ 生命周期
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (playing) stopPlay();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (playing) {
+            stopPlay();
+        } else {
+            super.onBackPressed();
+        }
+    }
+}
