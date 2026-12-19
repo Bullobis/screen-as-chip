@@ -80,7 +80,10 @@ public class MainActivity extends Activity {
     // 视频导出 / 导入（v1.2）
     boolean videoBusy = false, writePermAsked = false;
     TextView recvStatus;
-    Button exportBtn, recvShareBtn;
+    Button exportBtn, recvShareBtn, textExportBtn, textSaveBtn, textShareBtn;
+    TextView textExportStatus, textStoreStatus;
+    TextView exportStatus;                 // 导出进度/结果显示到哪个面板（文件页 fileInfo 或文字页 textExportStatus）
+    Uri textUri; String textMime;
     Uri recvUri;
     String recvMime;
     Runnable pendingPermRun;
@@ -365,6 +368,7 @@ public class MainActivity extends Activity {
         exportBtn = btn("③ 导出成 MP4 视频 ⤓（H.264，可再导入解析）", false);
         exportBtn.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
+                exportStatus = fileInfo;
                 startExportVideo();
             }
         });
@@ -415,7 +419,79 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         glp.setMargins(0, dp(8), 0, 0);
         p.addView(gen, glp);
+
+        // v1.6：文字也能导出——编码成 MP4 存进相册（可再解析）／存成 note.txt 到「下载」
+        textExportBtn = btn("导出成 MP4 视频 ⤓（H.264，存进相册，可再导入解析）", false);
+        textExportBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (!prepareText()) return;
+                exportStatus = textExportStatus;
+                startExportVideo();
+            }
+        });
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.setMargins(0, dp(6), 0, 0);
+        p.addView(textExportBtn, tlp);
+
+        textExportStatus = tv("", 12, C_FG);
+        textExportStatus.setPadding(0, dp(6), 0, dp(2));
+        p.addView(textExportStatus);
+
+        textSaveBtn = btn("存成 note.txt 到「下载」⤓（Download/ScreenChip）", false);
+        textSaveBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (!prepareText()) return;
+                if (needWritePermFirst(new Runnable() {
+                    public void run() {
+                        textSaveBtn.performClick();
+                    }
+                })) return;
+                VideoIo.Published pub = VideoIo.publishFile(MainActivity.this, "note.txt", pendingData);
+                if (pub.ok) {
+                    textUri = pub.uri;
+                    textMime = pub.mime;
+                    textStoreStatus.setText("✓ 已保存到 " + pub.kind + "：" + pub.relativePath + "（" + pendingData.length + " 字节，UTF-8）");
+                    textShareBtn.setVisibility(pub.uri != null && "content".equals(pub.uri.getScheme()) ? View.VISIBLE : View.GONE);
+                    toast("note.txt 已保存");
+                } else {
+                    textShareBtn.setVisibility(View.GONE);
+                    textStoreStatus.setText("⚠ 未能写入「下载」目录（Android 7~9 需要存储权限）");
+                    toast("保存失败：没有存储权限或系统拒绝");
+                }
+            }
+        });
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.setMargins(0, dp(6), 0, 0);
+        p.addView(textSaveBtn, slp);
+
+        textStoreStatus = tv("", 12, C_FG);
+        textStoreStatus.setPadding(0, dp(6), 0, dp(2));
+        p.addView(textStoreStatus);
+
+        textShareBtn = btn("分享 / 发送 note.txt ↗", false);
+        textShareBtn.setVisibility(View.GONE);
+        textShareBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (!VideoIo.share(MainActivity.this, textUri, textMime)) {
+                    toast("请到文件管理「下载」→ Download/ScreenChip 查看/发送 note.txt");
+                }
+            }
+        });
+        p.addView(textShareBtn);
         return p;
+    }
+
+    /** 把文字页输入框里的文字装进“待发送”（UTF-8 → note.txt）；空内容返回 false。 */
+    private boolean prepareText() {
+        String s = etText.getText().toString();
+        if (s.length() == 0) {
+            toast("先输入一些文字");
+            return false;
+        }
+        pendingName = "note.txt";
+        pendingData = s.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        updatePendingInfo();
+        return true;
     }
 
     private View buildComputePanel() {
@@ -559,10 +635,11 @@ public class MainActivity extends Activity {
                 + "· 实测压缩比：35 KB 中文文本 35,400→254 字节（0.7%）；12 KB JSON 12,290→978 字节；35 KB PNG 35,317→29,454 字节（PNG 本身已压缩，省 16.6%）；5 KB 随机数据压不动保持原样。\n\n"
                 + "【视频导出 / 导入解析（v1.2）】\n"
                 + "· 导出：在「文件」页点“导出成 MP4 视频”。App 把像素帧按视频尺寸（屏幕尺寸向下对齐 16，并自动适配本机 H.264 编码器支持的尺寸/颜色格式）重算几何（cols/rows/cell 都写进帧头），逐帧渲染后经 MediaCodec 编成 H.264 / yuv420p / 每 1 秒一个关键帧；成品会同时放进系统「相册 / 视频」（Android 10+ 用 MediaStore 写入 Movies/ScreenChip/<名字>.mp4，不需要权限；Android 7~9 写公共目录 Movies/ScreenChip 并通知相册扫描），应用目录 Android/data/com.screenchip.app/files/Movies/ScreenChip/ 里也留一份副本。10 fps，每张屏幕帧重复 3 次 = 停留 300 ms；码率约 6 bit/像素/秒（1920×1080@10fps 约 12 Mbps）。\n"
+                + "· 文字导出（v1.6）：「文字」页除了“生成并全屏播放”，还有“导出成 MP4 视频”（note.txt 编成 H.264 视频存进相册 Movies/ScreenChip，可再导入解析）和“存成 note.txt 到「下载」”（Download/ScreenChip，可分享/发送）。\n"
                 + "· 导入：「接收」页点“从视频文件解析”，用系统选择器选 MP4/录屏/拍屏视频。MediaMetadataRetriever 每 100 ms 取一帧（按旋转元数据纠正方向）→ 灰度 → 指纹去重 → CamDecoder（与相机解码同一份：Otsu、PCA 亚像素四角、单应性拉正、盲同步、逐格采样、RS 纠错）→ 收齐 n 帧 → FrameCodec.assemble + SHA-256。\n"
                 + "· 还原出的文件放在哪（v1.5）：图片 → 相册 Pictures/ScreenChip；视频 → 相册 Movies/ScreenChip；音频 → 音乐 Music/ScreenChip；其余文件（txt/json/bin/zip…）→ 文件管理「下载」Download/ScreenChip（Android 10+ 用 MediaStore 写入，不需要权限；Android 7~9 需存储权限写公共目录）。界面会写出确切路径，并有“分享 / 发送”按钮可直接发给别的 App；应用目录里另留一份副本。相机解码页（接收）同样如此。\n"
                 + "· 实测（桌面用 ffmpeg libx264 做同样的 H.264 MP4，再用 App 同一份 CamDecoder 解析）：1920×1080、cell=4 px（每帧 11.6 KB）在 3 / 8 / 20 Mbps 下都能完整还原；cell=2 px 在 8 / 20 Mbps 通过；cell=1 px 因每格只有 1 像素，8 Mbps 已糊到解不出、20 Mbps 勉强通过——导出视频建议用 2 px 或 4 px 格。\n\n"
-                + "ScreenChip 1.5 · 纯本地离线运行 · 不上传任何数据 · 仅「接收」页需要相机权限（文件/视频通过系统选择器授权读取）");
+                + "ScreenChip 1.6 · 纯本地离线运行 · 不上传任何数据 · 仅「接收」页需要相机权限（文件/视频通过系统选择器授权读取）");
         sv.addView(t);
         return sv;
     }
@@ -756,6 +833,11 @@ public class MainActivity extends Activity {
     }
 
     // ============================================================ 视频导出 / 导入解析（v1.2）
+    private void setExportButtons(boolean enabled) {
+        if (exportBtn != null) exportBtn.setEnabled(enabled);
+        if (textExportBtn != null) textExportBtn.setEnabled(enabled);
+    }
+
     /** 把当前待发送的文件/文字按像素帧渲染并编成 H.264 MP4（后台线程）。 */
     private void startExportVideo() {
         if (videoBusy) {
@@ -776,9 +858,10 @@ public class MainActivity extends Activity {
         final byte[] data = pendingData;
         final int cell = cellPref;
         videoBusy = true;
-        exportBtn.setEnabled(false);
+        final TextView st = exportStatus != null ? exportStatus : fileInfo;
+        setExportButtons(false);
         final long t0 = System.currentTimeMillis();
-        fileInfo.setText("正在导出 MP4 视频（H.264）…");
+        st.setText("正在导出 MP4 视频（H.264）…（" + pendingName + "，" + pendingData.length + " 字节）");
         new Thread(new Runnable() {
             public void run() {
                 try {
@@ -787,7 +870,7 @@ public class MainActivity extends Activity {
                                 public void onProgress(final String msg) {
                                     ui.post(new Runnable() {
                                         public void run() {
-                                            fileInfo.setText(msg);
+                                            st.setText(msg);
                                         }
                                     });
                                 }
@@ -796,7 +879,7 @@ public class MainActivity extends Activity {
                     ui.post(new Runnable() {
                         public void run() {
                             videoBusy = false;
-                            exportBtn.setEnabled(true);
+                            setExportButtons(true);
                             String s = "✓ 视频已导出并保存到相册：" + r.file.getName() + "　" + r.width + "×" + r.height + " px · " + r.fps + " fps · H.264\n"
                                     + "· 几何：格子 " + r.cell + " px · 网格 " + r.cols + "×" + r.rows + " · " + r.frames + " 帧 × 每帧重复 " + r.repeat + " 次（停留 " + (1000 / r.fps * r.repeat) + " ms）\n"
                                     + "· 文件 " + String.format(Locale.US, "%.0f", r.mp4Bytes / 1024.0) + " KB · 编码器 " + r.codec + " · 用时 " + secs + " s\n"
@@ -814,8 +897,8 @@ public class MainActivity extends Activity {
                     ui.post(new Runnable() {
                         public void run() {
                             videoBusy = false;
-                            exportBtn.setEnabled(true);
-                            fileInfo.setText("✗ 导出视频失败：" + e.getMessage());
+                            setExportButtons(true);
+                            st.setText("✗ 导出视频失败：" + e.getMessage());
                             toast("导出视频失败：" + e.getMessage());
                         }
                     });

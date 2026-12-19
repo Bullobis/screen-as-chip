@@ -17,7 +17,7 @@ echo "[1/6] aapt2 compile + link"
 "$BT/aapt2" compile --dir "$HERE/app/res" -o "$OUT/res.zip"
 "$BT/aapt2" link -o "$OUT/unsigned.apk" --manifest "$HERE/app/AndroidManifest.xml" \
     -I "$AJ" "$OUT/res.zip" --java "$OUT/gen" \
-    --min-sdk-version 24 --target-sdk-version 34 --version-code 6 --version-name 1.5 --auto-add-overlay
+    --min-sdk-version 24 --target-sdk-version 34 --version-code 7 --version-name 1.6 --auto-add-overlay
 
 echo "[2/6] javac"
 find "$HERE/app/java" "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
@@ -41,9 +41,9 @@ if [ ! -f "$KS" ]; then
       -dname "CN=ScreenChip, OU=ScreenChip, O=ScreenChip, L=Shanghai, C=CN" >/dev/null 2>&1
 fi
 "$BT/apksigner" sign --ks "$KS" --ks-key-alias screenchip --ks-pass pass:screenchip --key-pass pass:screenchip \
-    --out "$DIST/ScreenChip-v1.5.apk" "$OUT/aligned.apk"
+    --out "$DIST/ScreenChip-v1.6.apk" "$OUT/aligned.apk"
 
 echo "[6/6] 校验"
-"$BT/apksigner" verify --verbose --print-certs "$DIST/ScreenChip-v1.5.apk" | head -8
-"$BT/aapt2" dump badging "$DIST/ScreenChip-v1.5.apk" | head -6
-ls -la "$DIST/ScreenChip-v1.5.apk"
+"$BT/apksigner" verify --verbose --print-certs "$DIST/ScreenChip-v1.6.apk" | head -8
+"$BT/aapt2" dump badging "$DIST/ScreenChip-v1.6.apk" | head -6
+ls -la "$DIST/ScreenChip-v1.6.apk"
