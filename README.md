@@ -4,7 +4,7 @@
 
 **这是什么**：一个把“手机屏幕当芯片用——每个 LED 像素 = 1 bit 存储 / 运算”从头到尾跑通并留下可复现数据的开源项目：物理概念核对 → 真实帧缓冲逐位回环 → 相机通道建模 → 屏幕闭环加法器 → 手机录像接收 → 可直接安装的 Android App（`ScreenChip`，含 Camera2 相机扫屏解码）。
 
-- **直接下载 APK**：[`dist/ScreenChip-v1.1.apk`](dist/ScreenChip-v1.1.apk)（约 45 KB，Android 7.0+，自签调试证书，纯离线，仅「接收」页需相机权限）
+- **直接下载 APK**：[`dist/ScreenChip-v1.2.apk`](dist/ScreenChip-v1.2.apk)（约 56 KB，Android 7.0+，自签调试证书，纯离线，仅「接收」页需相机权限）——v1.2 新增 **导出/导入视频（H.264 MP4）并解析还原**，见 [§8.8](#88-视频导出与导入解析v12-新增-videoiojava)
 - **复现全部实验**：见 [§12 复现](#12-复现)；**构建 APK**：见 [§8.5](#85-apk-里到底装了什么--怎么构建)
 - **许可**：[MIT](LICENSE)
 
@@ -185,9 +185,11 @@
 
 ## 8. Android APK：ScreenChip —— 可以直接装进手机来编“事情”
 
-第二轮交的是 HTML 页 + Python 脚本；这一轮把它做成一个**能直接安装的 Android App**：`dist/ScreenChip-v1.1.apk`（minSdk 24 / Android 7.0+，targetSdk 34，APK Signature Scheme v2+v3 签名，**零第三方依赖、纯离线**；仅「接收」页的相机解码需要相机权限）。
+第二轮交的是 HTML 页 + Python 脚本；这一轮把它做成一个**能直接安装的 Android App**：`dist/ScreenChip-v1.2.apk`（minSdk 24 / Android 7.0+，targetSdk 34，APK Signature Scheme v2+v3 签名，**零第三方依赖、纯离线**；仅「接收」页的相机解码需要相机权限）。
 
-> v1.1 相比 v1.0 多了两件事（对应后面两节）：① 格子最小到 **1 px**（每个屏幕 LED 都是 1 bit，“把所有的 LED 灯都用上”）；② App **内置相机解码**（「接收」页，Camera2 + 纯 Java 解码器，不用再靠电脑跑 Python）。
+> v1.1 相比 v1.0 多了两件事：① 格子最小到 **1 px**（每个屏幕 LED 都是 1 bit，“把所有的 LED 灯都用上”）；② App **内置相机解码**（「接收」页，Camera2 + 纯 Java 解码器，不用再靠电脑跑 Python）。
+>
+> v1.2 又多了第三件事（§8.8）：③ **视频导出与导入解析**——「文件」页把像素帧直接编码成 H.264 MP4 导出；「接收」页选一个视频文件（App 导出的 MP4 / 录屏 / 拍屏视频）逐帧取样 → CamDecoder 解析 → RS 纠错 → 拼回原文件并校验 SHA-256。
 
 ### 8.1 它做什么（5 个页签）
 
@@ -256,10 +258,11 @@ APK 里没有用任何第三方库：`RS.java` 手写 GF(2⁸)（本原多项式
 ### 8.5 APK 里到底装了什么 & 怎么构建
 
 ```
-dist/ScreenChip-v1.1.apk  (45,548 B)
-├─ AndroidManifest.xml      screenOrientation=sensorLandscape, minSdk 24, targetSdk 34, CAMERA 权限（仅「接收」页）
-├─ classes.dex  (64 KB)     com.screenchip.app: MainActivity / PixelView / AdderView / FrameCodec / RS
-│                            + CamActivity / CamDecoder（v1.1 新增，相机解码）
+dist/ScreenChip-v1.2.apk  (57,837 B；解压后 91,403 B)
+├─ AndroidManifest.xml      screenOrientation=sensorLandscape, minSdk 24, targetSdk 34, v1.2 / versionCode 3, CAMERA 权限（仅「接收」页）
+├─ classes.dex              com.screenchip.app: MainActivity / PixelView / AdderView / FrameCodec / RS
+│                            + CamActivity / CamDecoder（v1.1，相机解码）
+│                            + VideoIo（v1.2，MP4 导出 / 视频导入解析，MediaCodec + MediaMuxer + MediaMetadataRetriever）
 ├─ res/mipmap-xxxhdpi-v4/ic_launcher.png   自绘像素芯片图标
 └─ META-INF/…（v2+v3 签名，调试 keystore：android/debug.keystore）
 ```
@@ -322,6 +325,35 @@ v1.0 的格子最小 4 px（1 bit 占 16 个像素）。v1.1 放开到 **c=1 / 2
 
 **如实说明的未验证点**：`CamActivity` 的 Camera2 交互（权限弹窗、`onResume` 重开、SurfaceView 生命周期、部分机型的 YUV 缓冲布局）只经过编译与代码走查，没有真机。若真机上相机预览正常但一直“识别不到”，大概率是：屏幕占比太小 / 反光 / 格子太小（c=1、2 对 12 MP 流超纲）/ 相机流分辨率不够（可在「说明」页对照 8.6 的数字），此时把编码端格子调到 4~8 px、拉近到 13~20 cm。
 
+
+### 8.8 视频导出与导入解析（v1.2 新增：`VideoIo.java`）
+
+**导出（文件页 →「③ 导出成 MP4 视频」）**：把当前待发送的文件/文字，按**视频自己的像素尺寸**重新建几何（`cols = W/c − 32`，`rows = H/c − 32`，与屏幕几何同一套公式；几何全在 128 bit 帧头里，解码端盲同步不需要知道视频尺寸），逐帧渲染成白框像素网格后直接喂给系统 **MediaCodec H.264 编码器**（优先 `COLOR_FormatYUV420Flexible`，用 `getInputImage` 按 `rowStride/pixelStride` 写 Y 平面、色度填 128；不支持时退回紧凑 YUV420 字节缓冲），**MediaMuxer** 封装成 MP4：
+- 视频尺寸 = 屏幕画布尺寸向下对齐 16（如 2400×1050 → 2400×1040），并自动查询本机编码器能力，不支持就按 0.95/0.9/0.85… 缩小并用新尺寸重算几何（**不缩放插值**，每个格子仍是整数个像素）；
+- 10 fps，每张屏幕帧重复 **3 次 = 停留 300 ms**；**每 1 秒一个关键帧**；码率 ≈ 6 bit/像素/秒（1920×1080@10fps ≈ 10 Mbps，上限 120 Mbps）；
+- 输出到 `Android/data/com.screenchip.app/files/Movies/ScreenChip/<名字>.mp4`，界面显示分辨率、几何、帧数、码率、编码器名、路径。
+
+**导入解析（接收页 →「从视频文件解析 🎞」）**：系统选择器选任意视频（App 导出的 MP4、对全屏播放的录屏、另一台手机拍的屏幕视频）→ 后台线程：
+1. `MediaMetadataRetriever` 读时长与旋转元数据；**每 100 ms** 用 `getFrameAtTime(t, OPTION_CLOSEST)` 取一帧（旋转 90/180/270 时先转回屏幕方向）；
+2. Bitmap → 灰度数组 → **粗量化指纹去重**（每 17 个像素取 1 个、右移 5 位累加 hash；H.264 有损导致逐像素不完全相同，粗指纹才能识别“屏幕没换帧”）；
+3. 指纹变了就交给**与相机解码同一份 `CamDecoder`**：Otsu → 亮边界点 PCA 亚像素四角 → 单应性拉正 → 盲同步枚举 cols → 逐格 5 点采样 + 局部归一化 → CRC32 → RS 纠错；
+4. 收齐 n 帧 → `FrameCodec.assemble`（逐帧 RS + 清单 + SHA-256）→ 写到 `Download/ScreenChip/<原文件名>`；界面实时显示“解析到 t 秒 / 已解出 k/n 帧”。
+
+**桌面实测（`src/exp_video_export.py` → `results/video_export.json`）**：用与 APK 内**同一份 Java `FrameCodec`** 生成 1920×1080 像素帧，ffmpeg `libx264` 编成与上面参数同样的 H.264/yuv420p/10 fps/每帧重复 3 次/GOP=1 s 的 MP4，再走两条解析路径——(a) `phone_receiver.py` 逐帧读 + 盲同步 + RS；(b) 模拟 App 的导入逻辑（逐帧取样 → 指纹去重 → `DecodeTool photos` 即 `CamDecoder` → `FrameCodec.assemble`）。源文件 `fig_pixels.png` 35,317 B：
+
+| 格子 | 帧数（每帧有效载荷） | 码率 | MP4 大小 | 桌面接收端 | App 同款 CamDecoder 导入 |
+|---|---|---|---|---|---|
+| 4 px | 4 帧 × 11,596 B | 3 Mbps | 298 KB | ✓ 还原一致 | ✓ 12 次取样全部解出 → 拼装一致 |
+| 4 px | 同上 | 8 Mbps | 318 KB | ✓ | ✓ |
+| 4 px | 同上 | 20 Mbps | 381 KB | ✓ | ✓ |
+| 2 px | 1 帧 × 51,513 B | 8 Mbps | 298 KB | ✓ | ✓（去重后只解 1 次） |
+| 2 px | 同上 | 20 Mbps | 385 KB | ✓ | ✓ |
+| 1 px | 1 帧 × 216,087 B | 20 Mbps | 860 KB | ✓ 一致 | ✓ 一致 |
+| 1 px | 同上 | 8 Mbps | 599 KB | ✓ 一致（Python 端升采样到 2400 拉正） | ✗ `CamDecoder` 原生分辨率下 1 像素/格被 H.264 糊掉，识别不到 |
+
+**结论**：H.264 MP4 在 **cell = 2 px 或 4 px** 时非常稳（3 Mbps 都过）；**cell = 1 px 对压缩极敏感**——每格只有 1 个像素，8 Mbps 已糊，20 Mbps 才“勉强过”。所以导出视频请用 2 px 或 4 px 格（App 里导出若当前是 1 px 会提示）。
+
+**如实说明的未验证点**：`VideoIo` 里的 MediaCodec / MediaMuxer / MediaMetadataRetriever 调用只能在真机运行，本机没有真机/模拟器，**只过了编译（javac + d8）与代码走查**；验证过的是它复用的 `FrameCodec` / `CamDecoder` / `RS`（APK 内同一份代码）对上面这些 H.264 MP4 解码结果。不同厂商编码器的颜色格式/步长、`getInputImage` 是否可用、muxer 行为都可能有个体差异，代码里已做 `getInputImage → YUV420 字节缓冲` 回退与 0.95~0.4 多档尺寸降级，但未在真机上实测。
 
 ---
 
@@ -390,7 +422,8 @@ python3 src/phone_receiver.py results/phone_recording.mp4 -o recovered
 python3 src/phone_receiver.py results/link_photo.jpg -o recovered
 python3 src/phone_receiver.py results/apk_photo_1frame_2400x1080_c8.jpg -o recovered
 # —— APK（Android App，可装进手机） ——
-ANDROID_SDK=/path/to/android-sdk bash android/build_apk.sh   # aapt2 + javac + d8 + zipalign + apksigner -> dist/ScreenChip-v1.1.apk
+ANDROID_SDK=/path/to/android-sdk bash android/build_apk.sh   # aapt2 + javac + d8 + zipalign + apksigner -> dist/ScreenChip-v1.2.apk
+python3 src/exp_video_export.py    # 8.8 视频导出/导入解析：1920×1080 H.264 MP4 各码率各格子 -> results/video_export.json
 python3 src/exp_pixel1.py        # 8.6 全像素 c=1/2 容量与光学边界 → results/pixel1.json + fig_pixel1.png
 python3 src/make_fig_pixel1.py
 python3 src/exp_apk.py             # 用 APK 里同一份 Java 编码器生成帧 -> 模拟手机拍手机 -> results/apk.json
@@ -410,6 +443,7 @@ screen-as-chip/
 │  ├─ screenlink.py        # 协议 v2：几何自适应帧编码 + 接收端盲同步（自动识别 cols/rows）
 │  ├─ phone_receiver.py    # 接收端 CLI：照片或录像 -> 还原文件（v2 自动、v1 回退）
 │  ├─ exp_apk.py           # 实验七：APK 的 Java 编码器 -> 模拟手机拍手机
+│  ├─ exp_video_export.py  # 实验八：导出 H.264 MP4 再解析（接收端 + App 同款 CamDecoder）
 │  ├─ exp_storage.py       # 实验一
 │  ├─ exp_channel.py       # 实验二
 │  ├─ exp_compute.py       # 实验三
@@ -420,10 +454,10 @@ screen-as-chip/
 │  ├─ demo_file_roundtrip.py
 │  └─ make_figures.py
 ├─ demo/screen_link.html   # 手机可扫的全屏演示页（内嵌 4 帧，循环 450 ms/帧）
-├─ dist/                   # ScreenChip-v1.1.apk（约 45 KB，可直接安装）+ v1.0 旧版对比
+├─ dist/                   # ScreenChip-v1.2.apk（约 56 KB，可直接安装）+ v1.0 / v1.1 旧版对比
 ├─ android/
 │  ├─ app/AndroidManifest.xml
-│  ├─ app/java/com/screenchip/app/  RS / FrameCodec / PixelView / AdderView / MainActivity / CamDecoder / CamActivity
+│  ├─ app/java/com/screenchip/app/  RS / FrameCodec / PixelView / AdderView / MainActivity / CamDecoder / CamActivity / VideoIo
 │  ├─ app/res/mipmap-xxxhdpi/ic_launcher.png
 │  ├─ tools/EncodeTool.java        # 桌面校验工具（不进 APK）：生成参考帧
 │  ├─ tools/DecodeTool.java        # 桌面校验工具（不进 APK）：用 APK 同一份 CamDecoder 解帧/解照片

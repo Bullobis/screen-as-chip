@@ -1,0 +1,506 @@
+package com.screenchip.app;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Matrix;
+import android.media.Image;
+import android.media.MediaCodec;
+import android.media.MediaCodecInfo;
+import android.media.MediaCodecList;
+import android.media.MediaFormat;
+import android.media.MediaMetadataRetriever;
+import android.media.MediaMuxer;
+import android.net.Uri;
+import android.os.Environment;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
+
+/**
+ * 视频导入 / 导出（v1.2）—— 纯 Java + 系统自带 MediaCodec / MediaMuxer / MediaMetadataRetriever，无第三方依赖。
+ *
+ * 导出 exportMp4：
+ *   按「视频自己的像素尺寸」重新建几何（cols = W/c − 32，rows = H/c − 32，几何全在帧头里），
+ *   把每帧像素网格（白框 + 数据格）直接渲染进 H.264 编码器（COLOR_FormatYUV420Flexible），
+ *   每个屏幕帧重复 repeat 次、帧率 fps，写成 MP4（H.264 / yuv420p / 每 1 秒一个关键帧）。
+ *   视频尺寸向下取 16 的倍数，并自动查询编码器能力（不支持就按比例缩小，几何跟着重算）。
+ *
+ * 导入 importVideo：
+ *   MediaMetadataRetriever 按固定步长（默认 100 ms）取帧 → 旋转元数据校正 → 转灰度 →
+ *   指纹去重（H.264 有损，用粗量化采样指纹跳过“屏幕没换帧”的重复取样）→ CamDecoder.decode
+ *   （与相机解码同一份：Otsu → PCA 亚像素四角 → 单应性拉正 → 盲同步 → 采样 → RS 纠错）→
+ *   收齐 n 帧后 FrameCodec.assemble + SHA-256 校验 → 写到 Android/data/com.screenchip.app/files/Download/ScreenChip/。
+ */
+public final class VideoIo {
+    private VideoIo() {
+    }
+
+    public interface Progress {
+        void onProgress(String msg);
+    }
+
+    public static final class ExportResult {
+        public File file;
+        public int width, height, cell, cols, rows, frames, fps, repeat, bytes;
+        public long mp4Bytes;
+        public String codec;
+    }
+
+    public static final class ImportResult {
+        public FrameCodec.Manifest manifest;
+        public File saved;
+        public int videoFrames, samples, distinct, decodedFrames;
+        public int nFrames = -1;
+        public boolean ok;
+        public String message = "";
+    }
+
+    // ============================================================ 公共：保存还原出的文件
+    /** 把还原并校验过的文件写到 Android/data/com.screenchip.app/files/Download/ScreenChip/<原文件名>。 */
+    public static File saveManifest(Context ctx, FrameCodec.Manifest m) {
+        String nm = m.name;
+        if (nm == null || nm.trim().isEmpty()) nm = "received.bin";
+        nm = nm.replaceAll("[\\\\/:*?\"<>|\\x00-\\x1f]", "_");
+        File dir = new File(ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "ScreenChip");
+        if (!dir.exists()) dir.mkdirs();
+        File out = new File(dir, nm);
+        try {
+            FileOutputStream fo = new FileOutputStream(out);
+            fo.write(m.data);
+            fo.close();
+            return out;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    // ============================================================ 导出：像素帧 → H.264 MP4
+    private static int align16(int v) {
+        return v & ~15;
+    }
+
+    /** 找一个支持 w×h（H.264）的视频编码器；没有返回 null。 */
+    private static MediaCodecInfo findAvcEncoder(int w, int h) {
+        try {
+            MediaCodecList list = new MediaCodecList(MediaCodecList.REGULAR_CODECS);
+            for (MediaCodecInfo info : list.getCodecInfos()) {
+                if (!info.isEncoder()) continue;
+                try {
+                    MediaCodecInfo.CodecCapabilities caps = info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC);
+                    if (caps == null) continue;
+                    MediaCodecInfo.VideoCapabilities vc = caps.getVideoCapabilities();
+                    if (vc == null) continue;
+                    if (!vc.isSizeSupported(w, h)) continue;
+                    // 至少要有 YUV420 系列的一种颜色格式
+                    boolean yuv = false;
+                    for (int cf : caps.colorFormats) {
+                        if (cf == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
+                                || cf == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar
+                                || cf == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar) {
+                            yuv = true;
+                            break;
+                        }
+                    }
+                    if (!yuv) continue;
+                    return info;
+                } catch (Exception ignored) {
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    private static int pickColorFormat(MediaCodecInfo.CodecCapabilities caps) {
+        for (int cf : caps.colorFormats) {
+            if (cf == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible) return cf;
+        }
+        for (int cf : caps.colorFormats) {
+            if (cf == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar) return cf;
+        }
+        for (int cf : caps.colorFormats) {
+            if (cf == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar) return cf;
+        }
+        return MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible;
+    }
+
+    /** ARGB → 灰度（Y 分量，和 MediaCodec 的 Y 平面一致）。 */
+    private static void argbToGray(int[] px, byte[] gray) {
+        for (int i = 0; i < px.length; i++) {
+            int c = px[i];
+            gray[i] = (byte) ((((c >> 16) & 0xff) * 77 + ((c >> 8) & 0xff) * 150 + (c & 0xff) * 29) >> 8);
+        }
+    }
+
+    /** 把灰度图写进 MediaCodec 的输入 Image（YUV420 flexible：逐平面按 rowStride / pixelStride 写，色度填 128）。 */
+    private static void fillImage(Image img, byte[] gray, int w, int h) {
+        Image.Plane[] planes = img.getPlanes();
+        ByteBuffer yb = planes[0].getBuffer();
+        int yRow = planes[0].getRowStride(), yPix = planes[0].getPixelStride();
+        if (yPix == 1) {
+            for (int r = 0; r < h; r++) {
+                yb.position(r * yRow);
+                yb.put(gray, r * w, w);
+            }
+        } else {
+            for (int r = 0; r < h; r++) {
+                for (int c = 0; c < w; c++) {
+                    yb.position(r * yRow + c * yPix);
+                    yb.put(gray[r * w + c]);
+                }
+            }
+        }
+        int cw = w / 2, ch = h / 2;
+        for (int pi = 1; pi <= 2 && pi < planes.length; pi++) {
+            ByteBuffer pb = planes[pi].getBuffer();
+            int row = planes[pi].getRowStride(), pix = planes[pi].getPixelStride();
+            for (int r = 0; r < ch; r++) {
+                if (pix == 1) {
+                    pb.position(r * row);
+                    for (int c = 0; c < cw; c++) pb.put((byte) 128);
+                } else {
+                    for (int c = 0; c < cw; c++) {
+                        pb.position(r * row + c * pix);
+                        pb.put((byte) 128);
+                    }
+                }
+            }
+        }
+    }
+
+    /** 输出缓冲 → 封装进 MP4；返回是否遇到 EOS。 */
+    private static final class MuxState {
+        MediaMuxer muxer;
+        boolean started = false;
+        int track = -1;
+        boolean eos = false;
+        int outCount = 0;
+    }
+
+    private static void drain(MediaCodec codec, MuxState ms) {
+        MediaCodec.BufferInfo bi = new MediaCodec.BufferInfo();
+        while (true) {
+            int oi = codec.dequeueOutputBuffer(bi, 0);
+            if (oi == MediaCodec.INFO_TRY_AGAIN_LATER) break;
+            if (oi == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                if (!ms.started) {
+                    ms.track = ms.muxer.addTrack(codec.getOutputFormat());
+                    ms.muxer.start();
+                    ms.started = true;
+                }
+                continue;
+            }
+            if (oi < 0) continue;                       // INFO_OUTPUT_BUFFERS_CHANGED 等：忽略
+            ByteBuffer ob = codec.getOutputBuffer(oi);
+            if (ob != null && ms.started && bi.size > 0 && (bi.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                ob.position(bi.offset);
+                ob.limit(bi.offset + bi.size);
+                ms.muxer.writeSampleData(ms.track, ob, bi);
+                ms.outCount++;
+            }
+            boolean e = (bi.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+            codec.releaseOutputBuffer(oi, false);
+            if (e) {
+                ms.eos = true;
+                break;
+            }
+        }
+    }
+
+    /**
+     * 把待发送文件编码成 MP4 视频（H.264）。视频尺寸自动取屏幕尺寸向下对齐 16 并查询编码器能力，
+     * 几何（cols/rows/cell）按视频尺寸重算并写进帧头，所以不需要任何缩放插值。
+     */
+    public static ExportResult exportMp4(Context ctx, String name, byte[] data, int wantW, int wantH,
+                                         int cellWanted, int fps, int repeat, Progress cb) throws Exception {
+        // 1) 选视频尺寸（16 的倍数）+ 编码器 + 几何 + 分帧
+        double[] scales = {1.0, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.5, 0.4};
+        MediaCodecInfo info = null;
+        FrameCodec.Geom g = null;
+        FrameCodec.Encoded enc = null;
+        int vw = 0, vh = 0;
+        String lastErr = null;
+        for (double s : scales) {
+            int cw = align16((int) Math.round(wantW * s)), ch = align16((int) Math.round(wantH * s));
+            if (cw < 256 || ch < 160) break;
+            MediaCodecInfo inf = findAvcEncoder(cw, ch);
+            if (inf == null) continue;
+            FrameCodec.Geom gg = null;
+            try {
+                gg = new FrameCodec.Geom(cw, ch, cellWanted);
+            } catch (Exception e) {
+                continue;
+            }
+            try {
+                enc = FrameCodec.encode(name, data, gg);
+            } catch (Exception e) {
+                lastErr = e.getMessage();
+                break;                                   // 容量不够：再缩小视频只会更小，直接报错
+            }
+            info = inf;
+            g = gg;
+            vw = cw;
+            vh = ch;
+            break;
+        }
+        if (info == null || enc == null) {
+            throw new IllegalStateException(lastErr != null ? lastErr : "这台手机的 H.264 编码器不支持所需尺寸，无法导出视频");
+        }
+
+        File dir = new File(ctx.getExternalFilesDir(Environment.DIRECTORY_MOVIES), "ScreenChip");
+        if (!dir.exists()) dir.mkdirs();
+        String base = name == null ? "video" : name.replaceAll("\\.[A-Za-z0-9]{1,8}$", "");
+        base = base.replaceAll("[\\\\/:*?\"<>|\\x00-\\x1f]", "_");
+        if (base.trim().isEmpty()) base = "video";
+        File out = new File(dir, base + ".mp4");
+        File tmp = new File(dir, base + ".mp4.part");
+        if (tmp.exists()) tmp.delete();
+
+        int n = enc.coded.size();
+        MediaCodec codec = null;
+        MediaMuxer muxer = null;
+        boolean muxStarted = false;
+        try {
+            MediaCodecInfo.CodecCapabilities caps = info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC);
+            int colorFmt = pickColorFormat(caps);
+            MediaFormat fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, vw, vh);
+            fmt.setInteger(MediaFormat.KEY_COLOR_FORMAT, colorFmt);
+            // 黑白像素网格是高频信号：码率给足（约 6 bit/像素/秒），每 1 秒一个关键帧，任意位置取帧都清晰
+            int bitrate = Math.max(4_000_000, Math.min(120_000_000, vw * vh * fps / 2));
+            fmt.setInteger(MediaFormat.KEY_BIT_RATE, bitrate);
+            fmt.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
+            fmt.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
+            codec = MediaCodec.createByCodecName(info.getName());
+            codec.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            codec.start();
+
+            muxer = new MediaMuxer(tmp.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            MuxState ms = new MuxState();
+            ms.muxer = muxer;
+
+            int[] px = new int[vw * vh];
+            byte[] gray = new byte[vw * vh];
+            final int ySize = vw * vh, bufSize = vw * vh * 3 / 2;
+            long frameDurUs = 1_000_000L / Math.max(1, fps);
+            int guardLimit = 500;
+            for (int idx = 0; idx < n; idx++) {
+                FrameCodec.renderFrame(enc.coded.get(idx), idx, n, g, px);
+                argbToGray(px, gray);
+                for (int rep = 0; rep < repeat; rep++) {
+                    long ptsUs = (long) (idx * repeat + rep) * frameDurUs;
+                    boolean submitted = false;
+                    int guard = 0;
+                    while (!submitted && guard++ < guardLimit) {
+                        int inIdx = codec.dequeueInputBuffer(10000);
+                        if (inIdx >= 0) {
+                            ByteBuffer ib = codec.getInputBuffer(inIdx);
+                            if (ib == null) continue;
+                            boolean filled = false;
+                            try {
+                                Image img = codec.getInputImage(inIdx);     // YUV420 flexible：走 Image 平面（自动适配 rowStride/pixelStride）
+                                if (img != null) {
+                                    fillImage(img, gray, vw, vh);
+                                    filled = true;
+                                }
+                            } catch (Exception ignored) {
+                            }
+                            int qsize;
+                            if (filled) {
+                                qsize = ib.capacity();                      // Image 写入后整块交给编码器
+                            } else {
+                                ib.clear();                                 // 退回紧凑 YUV420 字节布局：Y + 全 128 色度
+                                ib.put(gray, 0, ySize);
+                                for (int k = ySize; k < bufSize; k++) ib.put((byte) 128);
+                                qsize = bufSize;
+                            }
+                            codec.queueInputBuffer(inIdx, 0, qsize, ptsUs, 0);
+                            submitted = true;
+                        }
+                        drain(codec, ms);
+                    }
+                    if (!submitted) throw new IllegalStateException("编码器无响应（输入缓冲一直不可用）");
+                }
+                if (cb != null) cb.onProgress("正在编码视频帧 " + (idx + 1) + " / " + n + " …");
+            }
+            // 送 EOS 并把剩余输出排空
+            boolean eosSent = false;
+            int guard = 0;
+            while (!ms.eos && guard++ < 5000) {
+                if (!eosSent) {
+                    int inIdx = codec.dequeueInputBuffer(10000);
+                    if (inIdx >= 0) {
+                        codec.queueInputBuffer(inIdx, 0, 0, (long) n * repeat * frameDurUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                        eosSent = true;
+                    }
+                }
+                drain(codec, ms);
+            }
+            muxStarted = ms.started;
+        } finally {
+            try {
+                if (codec != null) codec.stop();
+            } catch (Exception ignored) {
+            }
+            try {
+                if (codec != null) codec.release();
+            } catch (Exception ignored) {
+            }
+            try {
+                if (muxer != null) muxer.stop();          // 把 MP4 的 moov 写完（未 start 会抛异常，忽略）
+            } catch (Exception ignored) {
+            }
+            try {
+                if (muxer != null) muxer.release();
+            } catch (Exception ignored) {
+            }
+        }
+        if (!muxStarted || !tmp.exists() || tmp.length() == 0) {
+            if (tmp.exists()) tmp.delete();
+            throw new IllegalStateException("视频写入失败（编码器没有输出有效帧）");
+        }
+        if (out.exists()) out.delete();
+        if (!tmp.renameTo(out)) {
+            tmp.delete();
+            throw new IllegalStateException("无法写入视频文件");
+        }
+        ExportResult r = new ExportResult();
+        r.file = out;
+        r.width = vw;
+        r.height = vh;
+        r.cell = g.cell;
+        r.cols = g.cols;
+        r.rows = g.rows;
+        r.frames = n;
+        r.fps = fps;
+        r.repeat = repeat;
+        r.mp4Bytes = out.length();
+        r.codec = info.getName();
+        return r;
+    }
+
+    // ============================================================ 导入：视频文件 → 解析还原
+    private static long fingerprint(byte[] gray) {
+        long h = 1125899906842597L;
+        for (int i = 0; i < gray.length; i += 17) h = 31 * h + (gray[i] >> 5);   // 粗量化，抗 H.264 轻微噪声
+        return h;
+    }
+
+    private static Bitmap rotateBitmap(Bitmap b, int deg) {
+        Matrix m = new Matrix();
+        m.postRotate(deg);
+        return Bitmap.createBitmap(b, 0, 0, b.getWidth(), b.getHeight(), m, false);
+    }
+
+    /**
+     * 从一个视频文件（本地 Uri）里解析出屏幕帧并还原文件。
+     * stepMs：取样步长（默认 100 ms；每张屏幕帧在视频里停留 ≥ 200 ms 即可保证至少被取到一次）。
+     */
+    public static ImportResult importVideo(Context ctx, Uri uri, int stepMs, Progress cb) {
+        ImportResult res = new ImportResult();
+        MediaMetadataRetriever r = new MediaMetadataRetriever();
+        try {
+            r.setDataSource(ctx, uri);
+            long durMs = 0;
+            int rot = 0;
+            try {
+                String d = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+                if (d != null) durMs = Long.parseLong(d);
+            } catch (Exception ignored) {
+            }
+            try {
+                String rt = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION);
+                if (rt != null) rot = Integer.parseInt(rt);
+            } catch (Exception ignored) {
+            }
+            if (durMs <= 0) durMs = 60_000;                       // 拿不到时长：最多试 60 s
+            durMs = Math.min(durMs, 10 * 60_000L);                // 上限 10 分钟
+            if (stepMs < 40) stepMs = 40;
+            CamDecoder dec = new CamDecoder();
+            TreeMap<Integer, byte[]> frames = new TreeMap<>();
+            int nFrames = -1;
+            long lastFp = 0;
+            boolean hasLast = false;
+            for (long t = 0; t <= durMs; t += stepMs) {
+                Bitmap bmp = null, cur = null;
+                try {
+                    bmp = r.getFrameAtTime(t * 1000L, MediaMetadataRetriever.OPTION_CLOSEST);
+                } catch (Exception ignored) {
+                }
+                if (bmp == null) continue;
+                res.samples++;
+                try {
+                    cur = bmp;
+                    if (rot == 90 || rot == 180 || rot == 270) {
+                        cur = rotateBitmap(bmp, rot);              // 视频带旋转元数据：转回屏幕本来的方向再解码
+                    }
+                    int bw = cur.getWidth(), bh = cur.getHeight();
+                    int[] pix = new int[bw * bh];
+                    cur.getPixels(pix, 0, bw, 0, 0, bw, bh);
+                    byte[] gray = new byte[bw * bh];
+                    for (int i = 0; i < pix.length; i++) {
+                        int c = pix[i];
+                        gray[i] = (byte) ((((c >> 16) & 0xff) * 77 + ((c >> 8) & 0xff) * 150 + (c & 255) * 29) >> 8);
+                    }
+                    long fp = fingerprint(gray);
+                    if (!hasLast || fp != lastFp) {
+                        hasLast = true;
+                        lastFp = fp;
+                        res.distinct++;
+                        CamDecoder.Frame f = null;
+                        try {
+                            f = dec.decode(gray, bw, bh);
+                        } catch (Exception ignored) {
+                        }
+                        if (f != null) {
+                            res.decodedFrames++;
+                            if (!frames.containsKey(f.idx)) frames.put(f.idx, f.coded);
+                            nFrames = f.n;
+                        }
+                    }
+                } finally {
+                    if (cur != null && cur != bmp) cur.recycle();
+                    bmp.recycle();
+                }
+                if (cb != null) {
+                    cb.onProgress("解析视频 " + String.format(Locale.US, "%.1f", t / 1000.0) + " / "
+                            + String.format(Locale.US, "%.1f", durMs / 1000.0) + " s · 已取 " + res.samples + " 帧 "
+                            + (nFrames > 0 ? "· 已解出 " + frames.size() + "/" + nFrames + " 帧" : "· 尚未识别到屏幕帧"));
+                }
+                if (nFrames > 0 && frames.size() >= nFrames) break;
+            }
+            res.videoFrames = res.samples;
+            res.nFrames = nFrames;
+            if (nFrames > 0 && frames.size() >= nFrames) {
+                FrameCodec.Manifest m = FrameCodec.assemble(new TreeMap<>(frames));
+                if (m != null) {
+                    res.manifest = m;
+                    res.saved = saveManifest(ctx, m);
+                    res.ok = true;
+                    res.message = "✓ 视频解析完成：共 " + nFrames + " 帧 → " + m.name + "（" + m.data.length
+                            + " 字节），SHA-256 校验通过" + (res.saved != null ? "\n已写入：" + res.saved.getAbsolutePath() : "\n（写文件失败）");
+                } else {
+                    res.message = "收齐了 " + nFrames + " 帧，但 RS 纠错后拼装/SHA-256 校验失败（视频压缩过狠或丢帧）";
+                }
+            } else if (nFrames > 0) {
+                res.message = "视频里只解析出 " + frames.size() + " / " + nFrames + " 帧（缺帧：视频被截断、每帧停留太短，或压缩太糊）。\n可把取样步长调小重试，或导出时提高码率/每帧多停留几次。";
+            } else {
+                res.message = "这段视频里没有识别到屏幕帧（白框没拍全/太小，或不是 ScreenChip 导出的视频）。\nApp 导出的 MP4、对屏幕的录屏、相机拍的屏幕视频都可以导入解析。";
+            }
+        } catch (Exception e) {
+            res.message = "读取视频失败：" + e;
+        } finally {
+            try {
+                r.release();
+            } catch (Exception ignored) {
+            }
+        }
+        return res;
+    }
+}

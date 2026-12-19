@@ -45,7 +45,7 @@ public class MainActivity extends Activity {
     static final int[] CELLS = {1, 2, 4, 6, 8, 12};
     static final int[] HOLDS = {250, 450, 800};
     static final int[] BITS = {8, 16, 24};
-    static final int REQ_PICK = 1001;
+    static final int REQ_PICK = 1001, REQ_PICK_VIDEO = 1002;
 
     final Handler ui = new Handler(Looper.getMainLooper());
 
@@ -76,6 +76,11 @@ public class MainActivity extends Activity {
     // 计算状态
     boolean autoLoop = false;
     long compA = 0, compB = 0;
+
+    // 视频导出 / 导入（v1.2）
+    boolean videoBusy = false;
+    TextView recvStatus;
+    Button exportBtn;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -284,7 +289,7 @@ public class MainActivity extends Activity {
 
     private View buildFilePanel() {
         LinearLayout p = vbox();
-        p.addView(tv("① 选一个小文件，App 把它切成多帧、每帧做 Reed-Solomon 纠错，再按屏幕原生像素画成白框像素网格。\n② 全屏循环播放；另一台手机用本 App 的「接收」页（或电脑上的 phone_receiver.py）对着屏幕拍照/录像即可读回，接收端自动识别网格尺寸。", 12, C_SUB));
+        p.addView(tv("① 选一个小文件，App 把它切成多帧、每帧做 Reed-Solomon 纠错，再按屏幕原生像素画成白框像素网格。\n② 全屏循环播放；另一台手机用本 App 的「接收」页（或电脑上的 phone_receiver.py）对着屏幕拍照/录像即可读回，接收端自动识别网格尺寸。\n③ 也可以把像素帧直接导出成 H.264 MP4 视频（发给别人 / 存下来），之后在「接收」页“从视频文件解析”把文件原样解回来。", 12, C_SUB));
 
         Button pick = btn("① 选择文件（本机存储）", false);
         pick.setOnClickListener(new View.OnClickListener() {
@@ -353,6 +358,16 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         plp.setMargins(0, dp(10), 0, 0);
         p.addView(play, plp);
+
+        exportBtn = btn("③ 导出成 MP4 视频 ⤓（H.264，可再导入解析）", false);
+        exportBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                startExportVideo();
+            }
+        });
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        elp.setMargins(0, dp(6), 0, 0);
+        p.addView(exportBtn, elp);
 
         p.addView(tv("提示：格子越小容量越大但越难拍清。1 px/格 = 每个 LED 1 bit，全屏 2400×1080 一帧 265 KiB、16 帧 4.1 MB，但要 50MP 高像素模式贴近（约 12 cm）且镜头很锐才能读回；2 px/格（63 KiB/帧）在 50MP 下比较稳；普通 12MP 相机选 4~8 px、距离 13~25 cm。全屏后点一下屏幕即停止。", 11, C_SUB));
         return p;
@@ -482,6 +497,23 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(0, dp(10), 0, 0);
         p.addView(open, lp);
+
+        Button imp = btn("从视频文件解析 🎞（选一个 MP4 / 录屏 / 拍屏视频）", false);
+        imp.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                pickVideo();
+            }
+        });
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ilp.setMargins(0, dp(8), 0, 0);
+        p.addView(imp, ilp);
+
+        recvStatus = tv("", 12, C_FG);
+        recvStatus.setPadding(0, dp(8), 0, dp(6));
+        p.addView(recvStatus);
+
+        p.addView(tv("视频解析怎么工作：\n· 用系统 MediaMetadataRetriever 每 100 ms 取一帧（并校正旋转元数据）→ 转灰度 → 指纹去重（跳过屏幕没换帧的重复取样）→ 与相机解码同一份 CamDecoder：Otsu → 亚像素四角 → 单应性拉正 → 盲同步 → 逐格采样 → RS 纠错 → 收齐 n 帧后拼回文件并校验 SHA-256。\n· 能解析：App 自己导出的 MP4、对全屏播放的录屏、另一台手机拍的屏幕视频（越清晰越好）。每张屏幕帧在视频里停留 ≥200 ms（导出默认每帧重复 3 次 @10 fps = 300 ms），整段视频即可完整解回。", 11, C_SUB));
+
         p.addView(tv("能读到什么取决于相机：\n· 12 MP 主摄（4032×3024 的 YUV 流）：屏幕占满画面时约 1.7 相机像素/屏幕像素 → cell 4 px 可读（约 6.7 相机像素/格），8 px 很轻松，更远/更糊也能读。\n· 1~2 px 的小格需要 50 MP 高像素（8160 px 宽）且近距离（约 12 cm）——手机相机的 YUV 预览流一般给不到 50 MP，所以本页最实用的还是 4~8 px 格；1~2 px 可用 50 MP 照片 + phone_receiver.py 在电脑上解。\n· 相机流分辨率取本机支持的最大 YUV 尺寸（上限约 13 MP）；解码约 0.3~1 秒/帧，编码端每帧停留 450 ms 时请多等几轮。", 11, C_SUB));
         return p;
     }
@@ -506,7 +538,11 @@ public class MainActivity extends Activity {
                 + "· 结论：想“把每个 LED 都用上”就用 1 px/格，但只有 50MP 高像素 + 很近 + 很锐才读得回；日常最实用的是 2~8 px。\n\n"
                 + "【计算模式】\n"
                 + "元胞自动机加法器：24 位加法 = 24 个节拍 = 24 帧；60 Hz 下约 2.5 次/秒。\n\n"
-                + "ScreenChip 1.1 · 纯本地离线运行 · 不上传任何数据 · 仅「接收」页需要相机权限（文件通过系统选择器授权读取）");
+                + "【视频导出 / 导入解析（v1.2）】\n"
+                + "· 导出：在「文件」页点“导出成 MP4 视频”。App 把像素帧按视频尺寸（屏幕尺寸向下对齐 16，并自动适配本机 H.264 编码器支持的尺寸/颜色格式）重算几何（cols/rows/cell 都写进帧头），逐帧渲染后经 MediaCodec 编成 H.264 / yuv420p / 每 1 秒一个关键帧，存到 Android/data/com.screenchip.app/files/Movies/ScreenChip/<名字>.mp4。10 fps，每张屏幕帧重复 3 次 = 停留 300 ms；码率约 6 bit/像素/秒（1920×1080@10fps 约 12 Mbps）。\n"
+                + "· 导入：「接收」页点“从视频文件解析”，用系统选择器选 MP4/录屏/拍屏视频。MediaMetadataRetriever 每 100 ms 取一帧（按旋转元数据纠正方向）→ 灰度 → 指纹去重 → CamDecoder（与相机解码同一份：Otsu、PCA 亚像素四角、单应性拉正、盲同步、逐格采样、RS 纠错）→ 收齐 n 帧 → FrameCodec.assemble + SHA-256 → 写到 Download/ScreenChip/。\n"
+                + "· 实测（桌面用 ffmpeg libx264 做同样的 H.264 MP4，再用 App 同一份 CamDecoder 解析）：1920×1080、cell=4 px（每帧 11.6 KB）在 3 / 8 / 20 Mbps 下都能完整还原；cell=2 px 在 8 / 20 Mbps 通过；cell=1 px 因每格只有 1 像素，8 Mbps 已糊到解不出、20 Mbps 勉强通过——导出视频建议用 2 px 或 4 px 格。\n\n"
+                + "ScreenChip 1.2 · 纯本地离线运行 · 不上传任何数据 · 仅「接收」页需要相机权限（文件/视频通过系统选择器授权读取）");
         sv.addView(t);
         return sv;
     }
@@ -568,6 +604,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PICK_VIDEO) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) startImportVideo(data.getData());
+            return;
+        }
         if (requestCode != REQ_PICK || resultCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
         String name = "file.bin";
@@ -647,6 +687,114 @@ public class MainActivity extends Activity {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < 8 && i < d.length; i++) sb.append(String.format(Locale.US, "%02x", d[i] & 0xff));
         return sb.toString();
+    }
+
+    // ============================================================ 视频导出 / 导入解析（v1.2）
+    /** 把当前待发送的文件/文字按像素帧渲染并编成 H.264 MP4（后台线程）。 */
+    private void startExportVideo() {
+        if (videoBusy) {
+            toast("上一个视频任务还在进行中…");
+            return;
+        }
+        if (pendingData == null) {
+            toast("先选择文件，或在“文字”页输入内容");
+            return;
+        }
+        final String name = pendingName;
+        final byte[] data = pendingData;
+        final int cell = cellPref;
+        videoBusy = true;
+        exportBtn.setEnabled(false);
+        final long t0 = System.currentTimeMillis();
+        fileInfo.setText("正在导出 MP4 视频（H.264）…");
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    final VideoIo.ExportResult r = VideoIo.exportMp4(MainActivity.this, name, data, fullW, canvasH(), cell, 10, 3,
+                            new VideoIo.Progress() {
+                                public void onProgress(final String msg) {
+                                    ui.post(new Runnable() {
+                                        public void run() {
+                                            fileInfo.setText(msg);
+                                        }
+                                    });
+                                }
+                            });
+                    final String secs = String.format(Locale.US, "%.1f", (System.currentTimeMillis() - t0) / 1000.0);
+                    ui.post(new Runnable() {
+                        public void run() {
+                            videoBusy = false;
+                            exportBtn.setEnabled(true);
+                            String s = "✓ 视频已导出：" + r.file.getName() + "　" + r.width + "×" + r.height + " px · " + r.fps + " fps · H.264\n"
+                                    + "· 几何：格子 " + r.cell + " px · 网格 " + r.cols + "×" + r.rows + " · " + r.frames + " 帧 × 每帧重复 " + r.repeat + " 次（停留 " + (1000 / r.fps * r.repeat) + " ms）\n"
+                                    + "· 文件 " + String.format(Locale.US, "%.0f", r.mp4Bytes / 1024.0) + " KB · 编码器 " + r.codec + " · 用时 " + secs + " s\n"
+                                    + "路径：" + r.file.getAbsolutePath() + "\n"
+                                    + "→ 到「接收」页点“从视频文件解析”选这个 MP4（或拷到别的设备再解析）即可还原原文件。"
+                                    + (r.cell == 1 ? "\n提示：1 px 格在 H.264 压缩下很容易糊（实测 8 Mbps 会失败，≥20 Mbps 才稳）；导入失败请改用 2 px 或 4 px 格重新导出。" : "");
+                            fileInfo.setText(s);
+                            toast("视频导出完成");
+                        }
+                    });
+                } catch (final Exception e) {
+                    ui.post(new Runnable() {
+                        public void run() {
+                            videoBusy = false;
+                            exportBtn.setEnabled(true);
+                            fileInfo.setText("✗ 导出视频失败：" + e.getMessage());
+                            toast("导出视频失败：" + e.getMessage());
+                        }
+                    });
+                }
+            }
+        }, "video-export").start();
+    }
+
+    private void pickVideo() {
+        if (videoBusy) {
+            toast("上一个视频任务还在进行中…");
+            return;
+        }
+        try {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("video/*");
+            startActivityForResult(i, REQ_PICK_VIDEO);
+        } catch (Exception e) {
+            toast("系统没有可用的文件选择器");
+        }
+    }
+
+    /** 解析选中的视频（后台线程）：逐帧取样 → CamDecoder → RS → 拼装 → SHA-256 → 写文件。 */
+    private void startImportVideo(final Uri uri) {
+        if (videoBusy) {
+            toast("上一个视频任务还在进行中…");
+            return;
+        }
+        videoBusy = true;
+        setMode(3);
+        recvStatus.setText("正在读取视频并解析…（每 100 ms 取一帧，自动识别屏幕帧）");
+        final long t0 = System.currentTimeMillis();
+        new Thread(new Runnable() {
+            public void run() {
+                final VideoIo.ImportResult r = VideoIo.importVideo(MainActivity.this, uri, 100, new VideoIo.Progress() {
+                    public void onProgress(final String msg) {
+                        ui.post(new Runnable() {
+                            public void run() {
+                                recvStatus.setText(msg);
+                            }
+                        });
+                    }
+                });
+                final String secs = String.format(Locale.US, "%.1f", (System.currentTimeMillis() - t0) / 1000.0);
+                ui.post(new Runnable() {
+                    public void run() {
+                        videoBusy = false;
+                        recvStatus.setText(r.message + "\n（取样 " + r.samples + " 帧 → 去重后解 " + r.distinct + " 次 → 解出 " + r.decodedFrames + " 帧次，用时 " + secs + " s）");
+                        toast(r.ok ? "视频解析成功" : "视频解析未完成");
+                    }
+                });
+            }
+        }, "video-import").start();
     }
 
     // ============================================================ 全屏播放

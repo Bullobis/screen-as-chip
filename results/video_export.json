@@ -1,0 +1,179 @@
+{
+ "src": {
+  "name": "fig_pixels.png",
+  "bytes": 35317,
+  "sha256_16": "10effda945306224"
+ },
+ "video": {
+  "W": 1920,
+  "H": 1080,
+  "fps": 10,
+  "repeat_per_frame": 3,
+  "codec": "H.264 (libx264, yuv420p, GOP=1s)"
+ },
+ "cases": [
+  {
+   "cell": 4,
+   "bitrate": "8M",
+   "frames": 4,
+   "kData": 11596,
+   "cols": 448,
+   "rows": 238,
+   "mp4_bytes": 318088,
+   "receiver_ok": true,
+   "app_import_ok": true,
+   "video_frames": 12,
+   "sampled_distinct": 12,
+   "receiver_log": [
+    "文件名=fig_pixels.png  长度=35317 字节  收齐=35317 字节  sha256=一致 ✓",
+    "已写出: /home/user/Doubao/chats/38461153177429250/screen-as-chip/android/build/exp_video/recv_c4_8M/fig_pixels.png"
+   ],
+   "app_log": [
+    "  photo 9: idx=2 n=4",
+    "  photo 10: idx=2 n=4",
+    "  photo 11: idx=3 n=4",
+    "  photo 12: idx=3 n=4",
+    "  photo 13: idx=3 n=4",
+    "ASSEMBLE name=fig_pixels.png len=35317 eq_original=true"
+   ]
+  },
+  {
+   "cell": 4,
+   "bitrate": "3M",
+   "frames": 4,
+   "kData": 11596,
+   "cols": 448,
+   "rows": 238,
+   "mp4_bytes": 297818,
+   "receiver_ok": true,
+   "app_import_ok": true,
+   "video_frames": 12,
+   "sampled_distinct": 12,
+   "receiver_log": [
+    "文件名=fig_pixels.png  长度=35317 字节  收齐=35317 字节  sha256=一致 ✓",
+    "已写出: /home/user/Doubao/chats/38461153177429250/screen-as-chip/android/build/exp_video/recv_c4_3M/fig_pixels.png"
+   ],
+   "app_log": [
+    "  photo 9: idx=2 n=4",
+    "  photo 10: idx=2 n=4",
+    "  photo 11: idx=3 n=4",
+    "  photo 12: idx=3 n=4",
+    "  photo 13: idx=3 n=4",
+    "ASSEMBLE name=fig_pixels.png len=35317 eq_original=true"
+   ]
+  },
+  {
+   "cell": 4,
+   "bitrate": "20M",
+   "frames": 4,
+   "kData": 11596,
+   "cols": 448,
+   "rows": 238,
+   "mp4_bytes": 381317,
+   "receiver_ok": true,
+   "app_import_ok": true,
+   "video_frames": 12,
+   "sampled_distinct": 12,
+   "receiver_log": [
+    "文件名=fig_pixels.png  长度=35317 字节  收齐=35317 字节  sha256=一致 ✓",
+    "已写出: /home/user/Doubao/chats/38461153177429250/screen-as-chip/android/build/exp_video/recv_c4_20M/fig_pixels.png"
+   ],
+   "app_log": [
+    "  photo 9: idx=2 n=4",
+    "  photo 10: idx=2 n=4",
+    "  photo 11: idx=3 n=4",
+    "  photo 12: idx=3 n=4",
+    "  photo 13: idx=3 n=4",
+    "ASSEMBLE name=fig_pixels.png len=35317 eq_original=true"
+   ]
+  },
+  {
+   "cell": 2,
+   "bitrate": "20M",
+   "frames": 1,
+   "kData": 51513,
+   "cols": 928,
+   "rows": 508,
+   "mp4_bytes": 385142,
+   "receiver_ok": true,
+   "app_import_ok": true,
+   "video_frames": 3,
+   "sampled_distinct": 1,
+   "receiver_log": [
+    "文件名=fig_pixels.png  长度=35317 字节  收齐=35317 字节  sha256=一致 ✓",
+    "已写出: /home/user/Doubao/chats/38461153177429250/screen-as-chip/android/build/exp_video/recv_c2_20M/fig_pixels.png"
+   ],
+   "app_log": [
+    "photo 2: idx=0 n=1",
+    "ASSEMBLE name=fig_pixels.png len=35317 eq_original=true"
+   ]
+  },
+  {
+   "cell": 2,
+   "bitrate": "8M",
+   "frames": 1,
+   "kData": 51513,
+   "cols": 928,
+   "rows": 508,
+   "mp4_bytes": 298432,
+   "receiver_ok": true,
+   "app_import_ok": true,
+   "video_frames": 3,
+   "sampled_distinct": 1,
+   "receiver_log": [
+    "文件名=fig_pixels.png  长度=35317 字节  收齐=35317 字节  sha256=一致 ✓",
+    "已写出: /home/user/Doubao/chats/38461153177429250/screen-as-chip/android/build/exp_video/recv_c2_8M/fig_pixels.png"
+   ],
+   "app_log": [
+    "photo 2: idx=0 n=1",
+    "ASSEMBLE name=fig_pixels.png len=35317 eq_original=true"
+   ]
+  },
+  {
+   "cell": 1,
+   "bitrate": "20M",
+   "frames": 1,
+   "kData": 216087,
+   "cols": 1888,
+   "rows": 1048,
+   "mp4_bytes": 859726,
+   "receiver_ok": true,
+   "app_import_ok": true,
+   "video_frames": 3,
+   "sampled_distinct": 3,
+   "receiver_log": [
+    "文件名=fig_pixels.png  长度=35317 字节  收齐=35317 字节  sha256=一致 ✓",
+    "已写出: /home/user/Doubao/chats/38461153177429250/screen-as-chip/android/build/exp_video/recv_c1_20M/fig_pixels.png"
+   ],
+   "app_log": [
+    "photo 2: idx=0 n=1",
+    "  photo 3: idx=0 n=1",
+    "  photo 4: idx=0 n=1",
+    "ASSEMBLE name=fig_pixels.png len=35317 eq_original=true"
+   ]
+  },
+  {
+   "cell": 1,
+   "bitrate": "8M",
+   "frames": 1,
+   "kData": 216087,
+   "cols": 1888,
+   "rows": 1048,
+   "mp4_bytes": 598547,
+   "receiver_ok": true,
+   "app_import_ok": false,
+   "video_frames": 3,
+   "sampled_distinct": 3,
+   "receiver_log": [
+    "文件名=fig_pixels.png  长度=35317 字节  收齐=35317 字节  sha256=一致 ✓",
+    "已写出: /home/user/Doubao/chats/38461153177429250/screen-as-chip/android/build/exp_video/recv_c1_8M/fig_pixels.png"
+   ],
+   "app_log": [
+    "photo 2: FAIL",
+    "  photo 3: FAIL",
+    "  photo 4: FAIL",
+    "FAIL incomplete 0/-1"
+   ]
+  }
+ ]
+}
