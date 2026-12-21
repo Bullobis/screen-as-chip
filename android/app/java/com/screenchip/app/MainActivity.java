@@ -1,7 +1,9 @@
 package com.screenchip.app;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Rect;
@@ -45,12 +47,14 @@ public class MainActivity extends Activity {
     static final int[] CELLS = {1, 2, 4, 6, 8, 12};
     static final int[] HOLDS = {250, 450, 800};
     static final int[] BITS = {8, 16, 24};
-    static final int REQ_PICK = 1001, REQ_PICK_VIDEO = 1002, REQ_WRITE_PERM = 1003;
+    static final int REQ_PICK = 1001, REQ_PICK_VIDEO = 1002, REQ_WRITE_PERM = 1003, REQ_PICK_IMAGE = 1004;
+    static final int[] REPS = {2, 3};
+    static final String PREF = "screenchip";
 
     final Handler ui = new Handler(Looper.getMainLooper());
 
     FrameLayout root, panelHost, playOverlay;
-    LinearLayout mainBox, tabRow, cellRow, holdRow, bitRow;
+    LinearLayout mainBox, tabRow, cellRow, holdRow, bitRow, repRow;
     View[] panels = new View[5];
     TextView[] tabs = new TextView[5];
     TextView screenInfo, fileInfo, playBadge, computeStatus, textInfo;
@@ -67,6 +71,7 @@ public class MainActivity extends Activity {
     String pendingName = null;
     byte[] pendingData = null;
     int cellPref = 1, holdMs = 450, computeBits = 16;   // 默认 1 px/格：每个屏幕像素都是 1 bit（全像素）
+    int repeatPref = 3;                                 // v1.7：导出 MP4 每帧重复次数（2 次=200ms，3 次=300ms）
 
     // 播放状态
     boolean playing = false;
@@ -81,6 +86,12 @@ public class MainActivity extends Activity {
     boolean videoBusy = false, writePermAsked = false;
     TextView recvStatus;
     Button exportBtn, recvShareBtn, textExportBtn, textSaveBtn, textShareBtn;
+    Button exportShareBtn, textExportShareBtn, selfTestBtn;
+    TextView selfTestStatus;
+    SharedPreferences prefs;
+    Uri exportShareUri;
+    String exportShareMime;
+    boolean selfTesting = false;
     TextView textExportStatus, textStoreStatus;
     TextView exportStatus;                 // 导出进度/结果显示到哪个面板（文件页 fileInfo 或文字页 textExportStatus）
     Uri textUri; String textMime;
@@ -92,6 +103,22 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().setBackgroundDrawableResource(android.R.color.black);
+        // v1.7：记住上次的格子边长 / 每帧停留 / 位数 / 导出重复次数
+        prefs = getSharedPreferences(PREF, Context.MODE_PRIVATE);
+        cellPref = prefs.getInt("cell", cellPref);
+        holdMs = prefs.getInt("hold", holdMs);
+        computeBits = prefs.getInt("bits", computeBits);
+        repeatPref = prefs.getInt("repeat", repeatPref);
+        boolean validCell = false;
+        for (int c : CELLS) if (c == cellPref) validCell = true;
+        if (!validCell) cellPref = 1;
+        boolean validHold = false;
+        for (int h : HOLDS) if (h == holdMs) validHold = true;
+        if (!validHold) holdMs = 450;
+        boolean validBits = false;
+        for (int b : BITS) if (b == computeBits) validBits = true;
+        if (!validBits) computeBits = 16;
+        if (repeatPref != 2 && repeatPref != 3) repeatPref = 3;
         buildUi();
         detectDisplay();
         refreshScreenInfo();
@@ -323,8 +350,10 @@ public class MainActivity extends Activity {
             t.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
                     cellPref = c;
+                    prefs.edit().putInt("cell", c).apply();
                     refreshChips();
                     refreshScreenInfo();
+                    toast("已记住：格子 " + c + " px（下次打开仍用这个设置）");
                 }
             });
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -343,6 +372,7 @@ public class MainActivity extends Activity {
             t.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
                     holdMs = h;
+                    prefs.edit().putInt("hold", h).apply();
                     refreshChips();
                     updatePendingInfo();
                 }
@@ -354,6 +384,29 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hlp.setMargins(0, dp(6), 0, 0);
         p.addView(holdRow, hlp);
+
+        // v1.7：导出 MP4 时每帧重复次数（2 次 = 200 ms，视频更小；3 次 = 300 ms，更稳）
+        repRow = new LinearLayout(this);
+        repRow.setOrientation(LinearLayout.HORIZONTAL);
+        repRow.setGravity(Gravity.CENTER_VERTICAL);
+        repRow.addView(tv("导出 MP4 每帧重复：", 12, C_SUB));
+        for (int i = 0; i < REPS.length; i++) {
+            final int rp = REPS[i];
+            TextView t = chip(rp + " 次（" + (rp * 100) + " ms）");
+            t.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    repeatPref = rp;
+                    prefs.edit().putInt("repeat", rp).apply();
+                    refreshChips();
+                }
+            });
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            clp.setMargins(dp(3), 0, dp(3), 0);
+            repRow.addView(t, clp);
+        }
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.setMargins(0, dp(6), 0, 0);
+        p.addView(repRow, rlp);
 
         Button play = btn("② 全屏播放 ▶", true);
         play.setOnClickListener(new View.OnClickListener() {
@@ -375,6 +428,19 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         elp.setMargins(0, dp(6), 0, 0);
         p.addView(exportBtn, elp);
+
+        exportShareBtn = btn("分享 / 发送导出的 MP4 ↗", true);
+        exportShareBtn.setVisibility(View.GONE);
+        exportShareBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (!VideoIo.share(MainActivity.this, exportShareUri, exportShareMime)) {
+                    toast("请到相册或文件管理 Movies/ScreenChip 里查看/分享这个视频");
+                }
+            }
+        });
+        LinearLayout.LayoutParams eslp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        eslp.setMargins(0, dp(6), 0, 0);
+        p.addView(exportShareBtn, eslp);
 
         p.addView(tv("提示：格子越小容量越大但越难拍清。1 px/格 = 每个 LED 1 bit，全屏 2400×1080 一帧 265 KiB、16 帧 4.1 MB，但要 50MP 高像素模式贴近（约 12 cm）且镜头很锐才能读回；2 px/格（63 KiB/帧）在 50MP 下比较稳；普通 12MP 相机选 4~8 px、距离 13~25 cm。全屏后点一下屏幕即停止。", 11, C_SUB));
         return p;
@@ -436,6 +502,19 @@ public class MainActivity extends Activity {
         textExportStatus = tv("", 12, C_FG);
         textExportStatus.setPadding(0, dp(6), 0, dp(2));
         p.addView(textExportStatus);
+
+        textExportShareBtn = btn("分享 / 发送导出的 MP4 ↗", true);
+        textExportShareBtn.setVisibility(View.GONE);
+        textExportShareBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (!VideoIo.share(MainActivity.this, exportShareUri, exportShareMime)) {
+                    toast("请到相册或文件管理 Movies/ScreenChip 里查看/分享这个视频");
+                }
+            }
+        });
+        LinearLayout.LayoutParams tslp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tslp.setMargins(0, dp(6), 0, 0);
+        p.addView(textExportShareBtn, tslp);
 
         textSaveBtn = btn("存成 note.txt 到「下载」⤓（Download/ScreenChip）", false);
         textSaveBtn.setOnClickListener(new View.OnClickListener() {
@@ -521,6 +600,7 @@ public class MainActivity extends Activity {
             t.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
                     computeBits = b;
+                    prefs.edit().putInt("bits", b).apply();
                     refreshChips();
                 }
             });
@@ -587,6 +667,32 @@ public class MainActivity extends Activity {
         ilp.setMargins(0, dp(8), 0, 0);
         p.addView(imp, ilp);
 
+        // v1.7：从相册选一张屏幕照片/截图直接解析（单帧文件可直接还原）
+        Button impImg = btn("从图片解析 🖼（相册选一张屏幕截图 / 拍屏照片，单帧文件可直接还原）", false);
+        impImg.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                pickImage();
+            }
+        });
+        LinearLayout.LayoutParams iilp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        iilp.setMargins(0, dp(8), 0, 0);
+        p.addView(impImg, iilp);
+
+        // v1.7：本机自检（不经过相机/相册：同进程把当前待发送内容编码成像素帧再解码校验）
+        selfTestBtn = btn("本机自检 🔧（不用第二台手机：编码 → 像素帧 → CamDecoder 解码 → SHA-256 比对）", false);
+        selfTestBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                runSelfTest();
+            }
+        });
+        LinearLayout.LayoutParams stlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stlp.setMargins(0, dp(8), 0, 0);
+        p.addView(selfTestBtn, stlp);
+
+        selfTestStatus = tv("", 12, C_FG);
+        selfTestStatus.setPadding(0, dp(6), 0, dp(2));
+        p.addView(selfTestStatus);
+
         recvStatus = tv("", 12, C_FG);
         recvStatus.setPadding(0, dp(8), 0, dp(6));
         p.addView(recvStatus);
@@ -639,7 +745,15 @@ public class MainActivity extends Activity {
                 + "· 导入：「接收」页点“从视频文件解析”，用系统选择器选 MP4/录屏/拍屏视频。MediaMetadataRetriever 每 100 ms 取一帧（按旋转元数据纠正方向）→ 灰度 → 指纹去重 → CamDecoder（与相机解码同一份：Otsu、PCA 亚像素四角、单应性拉正、盲同步、逐格采样、RS 纠错）→ 收齐 n 帧 → FrameCodec.assemble + SHA-256。\n"
                 + "· 还原出的文件放在哪（v1.5）：图片 → 相册 Pictures/ScreenChip；视频 → 相册 Movies/ScreenChip；音频 → 音乐 Music/ScreenChip；其余文件（txt/json/bin/zip…）→ 文件管理「下载」Download/ScreenChip（Android 10+ 用 MediaStore 写入，不需要权限；Android 7~9 需存储权限写公共目录）。界面会写出确切路径，并有“分享 / 发送”按钮可直接发给别的 App；应用目录里另留一份副本。相机解码页（接收）同样如此。\n"
                 + "· 实测（桌面用 ffmpeg libx264 做同样的 H.264 MP4，再用 App 同一份 CamDecoder 解析）：1920×1080、cell=4 px（每帧 11.6 KB）在 3 / 8 / 20 Mbps 下都能完整还原；cell=2 px 在 8 / 20 Mbps 通过；cell=1 px 因每格只有 1 像素，8 Mbps 已糊到解不出、20 Mbps 勉强通过——导出视频建议用 2 px 或 4 px 格。\n\n"
-                + "ScreenChip 1.6 · 纯本地离线运行 · 不上传任何数据 · 仅「接收」页需要相机权限（文件/视频通过系统选择器授权读取）");
+                + "【v1.7 优化】\n"
+                + "· 解析失败诊断：CamDecoder 在每一步失败时记录原因（亮区占比异常 / 找不到白框边界 / 白框太小 / 透视拉正失败 / 帧头盲同步失败 / 帧 CRC 校验失败），视频解析与图片解析的失败消息里直接写出「最后一次未解出的原因」；相机页在还没收到任何帧时也会每 1.5 s 提示最近一次失败原因。\n"
+                + "· 本机自检：「接收」页“本机自检 🔧”——不经过相机和相册，把当前待发送文件（没选文件就用内置样例文字）按当前屏幕编码 → 逐帧渲染 → 交给与相机/视频解析同一份 CamDecoder 解码 → 拼装并比对 SHA-256，逐帧报告 ✓/✗ 与原因、耗时；一个手机就能验证全链路。\n"
+                + "· 从图片解析：「接收」页“从图片解析 🖼”——相册选一张屏幕截图/拍屏照片（EXIF 旋转自动校正），单帧文件可直接还原并发布到相册/下载；多帧文件会告诉你这是第几帧/共几帧，仍需用视频解析。\n"
+                + "· 记住设置：格子边长 / 每帧停留 / 位数 / 导出重复次数用 SharedPreferences 记住，下次打开沿用。\n"
+                + "· 导出选项与分享：文件页可选导出 MP4 每帧重复 2 次（200 ms，视频更小）或 3 次（300 ms，更稳）；导出成功后文件页/文字页出现“分享 / 发送导出的 MP4 ↗”按钮（Android 10+ content:// 有效）。\n"
+                + "· 视频解析提速：按「200 ms 粗扫 → 100 ms 标准 → 50 ms 细扫」三段进行，粗扫收齐即结束（取样约省一半）；标准步长仍一帧都没识别到就不再细扫。\n"
+                + "· 相机解码体验：变焦 1×/2×/3×（SCALER_CROP_REGION）、锁定/解锁曝光与对焦、每收到一帧震动 45 ms 反馈。\n\n"
+                + "ScreenChip 1.7 · 纯本地离线运行 · 不上传任何数据 · 仅「接收」页需要相机权限和震动权限（文件/视频/图片通过系统选择器授权读取）");
         sv.addView(t);
         return sv;
     }
@@ -664,6 +778,7 @@ public class MainActivity extends Activity {
         for (int i = 1; i < n; i++) styleChip((TextView) cellRow.getChildAt(i), CELLS[i - 1] == cellPref);
         for (int i = 1; i < holdRow.getChildCount(); i++) styleChip((TextView) holdRow.getChildAt(i), HOLDS[i - 1] == holdMs);
         for (int i = 1; i < bitRow.getChildCount(); i++) styleChip((TextView) bitRow.getChildAt(i), BITS[i - 1] == computeBits);
+        if (repRow != null) for (int i = 1; i < repRow.getChildCount(); i++) styleChip((TextView) repRow.getChildAt(i), REPS[i - 1] == repeatPref);
     }
 
     private void setMode(int m) {
@@ -703,6 +818,10 @@ public class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_PICK_VIDEO) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null) startImportVideo(data.getData());
+            return;
+        }
+        if (requestCode == REQ_PICK_IMAGE) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) startImportImage(data.getData());
             return;
         }
         if (requestCode != REQ_PICK || resultCode != RESULT_OK || data == null || data.getData() == null) return;
@@ -861,11 +980,14 @@ public class MainActivity extends Activity {
         final TextView st = exportStatus != null ? exportStatus : fileInfo;
         setExportButtons(false);
         final long t0 = System.currentTimeMillis();
-        st.setText("正在导出 MP4 视频（H.264）…（" + pendingName + "，" + pendingData.length + " 字节）");
+        st.setText("正在导出 MP4 视频（H.264）…（" + pendingName + "，" + pendingData.length + " 字节，" + repeatPref + " 次/帧）");
+        boolean fromFilePanel = (st == fileInfo);
+        if (exportShareBtn != null) exportShareBtn.setVisibility(View.GONE);
+        if (textExportShareBtn != null) textExportShareBtn.setVisibility(View.GONE);
         new Thread(new Runnable() {
             public void run() {
                 try {
-                    final VideoIo.ExportResult r = VideoIo.exportMp4(MainActivity.this, name, data, fullW, canvasH(), cell, 10, 3,
+                    final VideoIo.ExportResult r = VideoIo.exportMp4(MainActivity.this, name, data, fullW, canvasH(), cell, 10, repeatPref,
                             new VideoIo.Progress() {
                                 public void onProgress(final String msg) {
                                     ui.post(new Runnable() {
@@ -890,6 +1012,12 @@ public class MainActivity extends Activity {
                                     + "→ 到「接收」页点“从视频文件解析”选这个 MP4（或拷到别的设备再解析）即可还原原文件。"
                                     + (r.cell == 1 ? "\n提示：1 px 格在 H.264 压缩下很容易糊（实测 8 Mbps 会失败，≥20 Mbps 才稳）；导入失败请改用 2 px 或 4 px 格重新导出。" : "");
                             fileInfo.setText(s);
+                            exportShareUri = r.galleryUri;
+                            exportShareMime = "video/mp4";
+                            if (r.galleryUri != null && "content".equals(r.galleryUri.getScheme())) {
+                                if (fromFilePanel) exportShareBtn.setVisibility(View.VISIBLE);
+                                else textExportShareBtn.setVisibility(View.VISIBLE);
+                            }
                             toast("视频导出完成");
                         }
                     });
@@ -966,6 +1094,166 @@ public class MainActivity extends Activity {
                 });
             }
         }, "video-import").start();
+    }
+
+    private void pickImage() {
+        if (videoBusy) {
+            toast("上一个解析任务还在进行中…");
+            return;
+        }
+        if (recvShareBtn != null) recvShareBtn.setVisibility(View.GONE);
+        try {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("image/*");
+            startActivityForResult(i, REQ_PICK_IMAGE);
+        } catch (Exception e) {
+            toast("系统没有可用的图片选择器");
+        }
+    }
+
+    /** 解析选中的图片（后台线程）：解码位图+EXIF 旋转 → CamDecoder → 单帧清单 → SHA-256 → 发布到公共目录。 */
+    private void startImportImage(final Uri uri) {
+        if (videoBusy) {
+            toast("上一个解析任务还在进行中…");
+            return;
+        }
+        if (needWritePermFirst(new Runnable() {
+            public void run() {
+                startImportImage(uri);
+            }
+        })) return;
+        videoBusy = true;
+        setMode(3);
+        recvStatus.setText("正在读取图片并解析…（定位白框 → 盲同步 → 采样 → RS 纠错）");
+        final long t0 = System.currentTimeMillis();
+        new Thread(new Runnable() {
+            public void run() {
+                final VideoIo.ImportResult r = VideoIo.importImage(MainActivity.this, uri, new VideoIo.Progress() {
+                    public void onProgress(final String msg) {
+                        ui.post(new Runnable() {
+                            public void run() {
+                                recvStatus.setText(msg);
+                            }
+                        });
+                    }
+                });
+                final String secs = String.format(Locale.US, "%.1f", (System.currentTimeMillis() - t0) / 1000.0);
+                ui.post(new Runnable() {
+                    public void run() {
+                        videoBusy = false;
+                        recvStatus.setText(r.message + "\n（用时 " + secs + " s）");
+                        if (r.published != null && r.published.uri != null) {
+                            recvUri = r.published.uri;
+                            recvMime = r.published.mime;
+                            recvShareBtn.setVisibility("content".equals(recvUri.getScheme()) ? View.VISIBLE : View.GONE);
+                        } else {
+                            recvShareBtn.setVisibility(View.GONE);
+                        }
+                        toast(r.ok ? "图片解析成功，文件已保存" : "图片解析未完成");
+                    }
+                });
+            }
+        }, "image-import").start();
+    }
+
+    /**
+     * v1.7 本机自检：不经过相机、不经过相册。把当前待发送文件（没选文件就用一段内置样例文字）按当前屏幕几何
+     * 编码成像素帧（自动压缩 + 自动降格），逐帧渲染成 ARGB 再转灰度，交给与相机/视频解析同一份 CamDecoder 解码，
+     * 最后拼装并比对 SHA-256，报告每一帧是否成功及失败原因。
+     */
+    private void runSelfTest() {
+        if (selfTesting) {
+            toast("自检还在进行中…");
+            return;
+        }
+        selfTesting = true;
+        if (selfTestBtn != null) selfTestBtn.setEnabled(false);
+        final boolean usedPending = pendingData != null;
+        final String name;
+        final byte[] data;
+        if (usedPending) {
+            name = pendingName;
+            data = pendingData;
+        } else {
+            StringBuilder sb = new StringBuilder();
+            sb.append("ScreenChip 本机自检样例文字（没有选择文件时使用）：\n");
+            for (int i = 0; i < 40; i++) sb.append("第 ").append(i + 1).append(" 行：把屏幕像素当作 1 bit 存储单元——ScreenChip self-test.\n");
+            name = "selftest.txt";
+            data = sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        }
+        selfTestStatus.setText("正在自检「" + name + "」（" + data.length + " 字节，像素 " + fullW + "×" + canvasH() + "，格子偏好 " + cellPref + " px）…\n① 编码 + 压缩 → ② 逐帧渲染 → ③ CamDecoder 解码 → ④ 拼装并比对 SHA-256");
+        new Thread(new Runnable() {
+            public void run() {
+                final StringBuilder out = new StringBuilder();
+                boolean ok = false;
+                try {
+                    final long t0 = System.currentTimeMillis();
+                    FrameCodec.Encoded enc = FrameCodec.encodeAuto(name, data, fullW, canvasH(), cellPref);
+                    FrameCodec.Geom g = enc.geom;
+                    int n = enc.coded.size();
+                    long tEnc = System.currentTimeMillis() - t0;
+                    int[] px = new int[g.canvasW * g.canvasH];
+                    byte[] gray = new byte[g.canvasW * g.canvasH];
+                    CamDecoder dec = new CamDecoder();
+                    java.util.TreeMap<Integer, byte[]> frames = new java.util.TreeMap<>();
+                    int fail = 0;
+                    String lastWhy = "";
+                    StringBuilder perFrame = new StringBuilder();
+                    for (int i = 0; i < n; i++) {
+                        FrameCodec.renderFrame(enc.coded.get(i), i, n, g, px);
+                        for (int k = 0; k < px.length; k++) {
+                            int c = px[k];
+                            gray[k] = (byte) ((((c >> 16) & 0xff) * 77 + ((c >> 8) & 0xff) * 150 + (c & 255) * 29) >> 8);
+                        }
+                        CamDecoder.Frame f = dec.decode(gray, g.canvasW, g.canvasH);
+                        if (f == null) {
+                            fail++;
+                            lastWhy = dec.why;
+                            perFrame.append("  帧 ").append(i + 1).append("/").append(n).append("：✗ ").append(dec.why).append("\n");
+                        } else {
+                            frames.put(f.idx, f.coded);
+                            perFrame.append("  帧 ").append(i + 1).append("/").append(n).append("：✓ idx=").append(f.idx + 1).append("/").append(f.n).append("\n");
+                        }
+                    }
+                    long tDec = System.currentTimeMillis() - t0 - tEnc;
+                    FrameCodec.Manifest m = (frames.size() >= n) ? FrameCodec.assemble(frames) : null;
+                    boolean shaOk = false;
+                    if (m != null) {
+                        byte[] h1 = FrameCodec.sha256(m.data), h2 = FrameCodec.sha256(data);
+                        shaOk = java.util.Arrays.equals(h1, h2) && java.util.Arrays.equals(m.data, data);
+                    }
+                    ok = (fail == 0) && m != null && shaOk;
+                    out.append(ok ? "✓ 自检通过：" : "✗ 自检未通过：").append(name).append("（").append(data.length).append(" 字节 → 压缩后 ").append(enc.payloadBytes + 12).append(" 字节左右）\n")
+                            .append("· 几何：格子 ").append(g.cell).append(" px · 网格 ").append(g.cols).append("×").append(g.rows)
+                            .append(" · ").append(n).append(" 帧（每帧 ").append(g.kData).append(" B 有效载荷）\n")
+                            .append("· 编码用时 ").append(tEnc).append(" ms · 解码 ").append(n).append(" 帧用时 ").append(tDec).append(" ms（平均 ")
+                            .append(n > 0 ? (tDec / n) : 0).append(" ms/帧，仅解码；不含相机/视频取帧）\n")
+                            .append("· 解码成功 ").append(n - fail).append("/").append(n).append(" 帧");
+                    if (fail > 0) out.append("，最后一次失败原因：").append(lastWhy);
+                    out.append("\n");
+                    if (m != null) out.append("· 拼装 + SHA-256 比对：").append(shaOk ? "一致 ✓" : "不一致 ✗").append("（").append(m.data.length).append(" 字节）\n");
+                    else out.append("· 拼装：帧不全或拼装失败\n");
+                    if (g.cell < cellPref) out.append("· 注：").append(cellPref).append(" px 格装不下，已自动改用 ").append(g.cell).append(" px 格\n");
+                    if (enc.coded.size() > 1) out.append("· 共 ").append(n).append(" 帧，是多帧文件，自检覆盖了全部帧\n");
+                    out.append(perFrame);
+                    out.append(ok ? "说明：同一个 App 进程里的“编码 → 渲染 → 解码”全链路是通的；相机拍屏/视频导入还受镜头、对焦、曝光、H.264 压缩影响，本自检不覆盖那些环节。"
+                                 : "请把上面失败原因发回；若是“帧头盲同步失败”且用的是 1 px 格，可把格子改为 2/4 px 再自检一次。");
+                } catch (Throwable e) {
+                    out.append("✗ 自检异常：").append(e);
+                }
+                final String report = out.toString();
+                final boolean pass = ok;
+                ui.post(new Runnable() {
+                    public void run() {
+                        selfTesting = false;
+                        if (selfTestBtn != null) selfTestBtn.setEnabled(true);
+                        selfTestStatus.setText(report);
+                        toast(pass ? "自检通过 ✓" : "自检未通过（详见说明）");
+                    }
+                });
+            }
+        }, "self-test").start();
     }
 
     // ============================================================ 全屏播放

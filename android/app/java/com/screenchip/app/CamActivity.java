@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.hardware.camera2.CameraCaptureSession;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraDevice;
@@ -16,6 +17,7 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.Vibrator;
 import android.util.Size;
 import android.view.Gravity;
 import android.view.Surface;
@@ -39,14 +41,21 @@ import java.util.TreeMap;
 
 /**
  * 相机解码页：打开后置摄像头，实时抓 YUV 帧的 Y 平面交给 CamDecoder，
- * 逐帧盲同步 + 采样 + RS 纠错，收齐 n 帧后用 FrameCodec.assemble 还原文件并写入
- * Android/data/com.screenchip.app/files/Download/ScreenChip/。
- * 不需要网络、不需要存储权限（写在应用自己的外部目录）。
+ * 逐帧盲同步 + 采样 + RS 纠错，收齐 n 帧后用 FrameCodec.assemble 还原文件，
+ * 同时发布到相册/下载（VideoIo.publishFile）并在应用外部目录留一份副本。
+ * v1.7：变焦 1×/2×/3×、锁定曝光/对焦、新帧震动反馈、未识别原因提示。不需要网络。
  */
 public class CamActivity extends Activity {
     private SurfaceView preview;
     private TextView status;
-    private Button againBtn, shareBtn;
+    private Button againBtn, shareBtn, zoomBtn, lockBtn;
+    private static final float[] ZOOMS = {1f, 2f, 3f};
+    private int zoomStep = 0;
+    private boolean locked = false;
+    private CaptureRequest.Builder reqBuilder;
+    private Surface previewSurface;
+    private Vibrator vib;
+    private long lastDiagMs = 0;
     private android.net.Uri shareUri;
     private String shareMime;
 
@@ -122,7 +131,38 @@ public class CamActivity extends Activity {
         bar.addView(back);
         bar.addView(againBtn);
         bar.addView(shareBtn);
-        root.addView(bar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+
+        // v1.7：相机工具条（变焦 / 锁定曝光对焦）——拍照读屏更稳
+        LinearLayout tools = new LinearLayout(this);
+        tools.setOrientation(LinearLayout.HORIZONTAL);
+        tools.setPadding(dp(10), dp(2), dp(10), 0);
+        zoomBtn = mkBtn("变焦 1×");
+        zoomBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                zoomStep = (zoomStep + 1) % ZOOMS.length;
+                zoomBtn.setText("变焦 " + (int) ZOOMS[zoomStep] + "×");
+                applyCaptureSettings();
+            }
+        });
+        lockBtn = mkBtn("锁定曝光/对焦");
+        lockBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                locked = !locked;
+                lockBtn.setText(locked ? "已锁定（点此解锁）" : "锁定曝光/对焦");
+                lockBtn.setBackgroundColor(locked ? 0xFF39D98A : 0xFF5B9DFF);
+                applyCaptureSettings();
+                if (locked) setStatus("已锁定曝光/对焦：画面亮度与清晰度不再自动变化（适合固定距离拍另一台手机）。\n" + "变焦 " + (int) ZOOMS[zoomStep] + "× · 再点一次“已锁定”解锁。");
+            }
+        });
+        tools.addView(zoomBtn);
+        tools.addView(lockBtn);
+
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.setOrientation(LinearLayout.VERTICAL);
+        bottom.addView(tools);
+        bottom.addView(bar);
+        root.addView(bottom, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+        vib = (Vibrator) getSystemService(VIBRATOR_SERVICE);
 
         setContentView(root);
 
@@ -272,18 +312,18 @@ public class CamActivity extends Activity {
             List<Surface> surfs = new ArrayList<>();
             surfs.add(ps);
             surfs.add(reader.getSurface());
-            final Surface previewSurface = ps;
+            final Surface psurf = ps;
             camera.createCaptureSession(surfs, new CameraCaptureSession.StateCallback() {
                 public void onConfigured(CameraCaptureSession s) {
                     session = s;
                     try {
+                        previewSurface = psurf;
                         CaptureRequest.Builder b = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
-                        b.addTarget(previewSurface);
+                        b.addTarget(psurf);
                         b.addTarget(reader.getSurface());
-                        b.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
-                        b.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
-                        session.setRepeatingRequest(b.build(), null, camHandler);
-                        setStatus("相机已就绪：把另一台手机屏幕上的白框像素网格放进画面，越满、越正、越稳越好。\n捕获 " + rw + "×" + rh + " · 支持格子 1~12 px（自动识别 cols/rows）");
+                        reqBuilder = b;
+                        applyCaptureSettings();
+                        setStatus("相机已就绪：把另一台手机屏幕上的白框像素网格放进画面，越满、越正、越稳越好。\n捕获 " + rw + "×" + rh + " · 支持格子 1~12 px（自动识别 cols/rows）\n下方可「变焦 1×/2×/3×」放大画面、「锁定曝光/对焦」防闪烁；每收到一帧会震动一下。");
                     } catch (Exception e) {
                         setStatus("发起预览失败：" + e);
                     }
@@ -295,6 +335,46 @@ public class CamActivity extends Activity {
             }, camHandler);
         } catch (Exception e) {
             setStatus("建立相机会话失败：" + e);
+        }
+    }
+
+    /** 把当前变焦倍数 / 曝光对焦锁定状态应用到预览请求（v1.7）。 */
+    private void applyCaptureSettings() {
+        try {
+            if (camera == null || session == null || reqBuilder == null) return;
+            // 对焦：锁定时用 OFF（停在当前焦距附近），否则连续对焦
+            try {
+                int[] afModes = chars.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES);
+                boolean canOff = false, canCont = false;
+                if (afModes != null) {
+                    for (int m : afModes) {
+                        if (m == CaptureRequest.CONTROL_AF_MODE_OFF) canOff = true;
+                        if (m == CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE) canCont = true;
+                    }
+                }
+                if (locked && canOff) reqBuilder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF);
+                else if (canCont) reqBuilder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+            } catch (Exception ignored) {
+            }
+            try {
+                reqBuilder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
+                reqBuilder.set(CaptureRequest.CONTROL_AE_LOCK, locked);
+            } catch (Exception ignored) {
+            }
+            // 变焦：用 SCALER_CROP_REGION 裁剪传感器有效区域（API 21+ 通用；不依赖 API 30 的 CONTROL_ZOOM_RATIO）
+            try {
+                Rect active = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
+                if (active != null) {
+                    float z = ZOOMS[zoomStep];
+                    int cw = active.width(), ch = active.height();
+                    int nw = Math.max(16, (int) (cw / z)), nh = Math.max(16, (int) (ch / z));
+                    int l = active.left + (cw - nw) / 2, t = active.top + (ch - nh) / 2;
+                    reqBuilder.set(CaptureRequest.SCALER_CROP_REGION, new Rect(l, t, l + nw, t + nh));
+                }
+            } catch (Exception ignored) {
+            }
+            session.setRepeatingRequest(reqBuilder.build(), null, camHandler);
+        } catch (Exception ignored) {
         }
     }
 
@@ -351,6 +431,10 @@ public class CamActivity extends Activity {
                     frames.put(f.idx, f.coded);
                     nFrames = f.n;
                     final int got = frames.size(), tot = f.n;
+                    try {
+                        if (vib != null) vib.vibrate(45);          // v1.7：收到新帧震动一下（进度反馈）
+                    } catch (Exception ignored) {
+                    }
                     setStatus("已收到第 " + (f.idx + 1) + " 帧 / 共 " + tot + " 帧（已齐 " + got + "/" + tot + "）\n保持稳定，等其余帧循环出现…");
                 }
                 if (nFrames > 0 && frames.size() >= nFrames) {
@@ -359,6 +443,13 @@ public class CamActivity extends Activity {
                         done = true;
                         saveFile(m);
                     }
+                }
+            } else if (frames.isEmpty()) {
+                // v1.7 诊断：还没收到任何帧时，最多每 1.5 s 把最近一次失败原因写进状态栏，方便对照调整
+                long now = System.currentTimeMillis();
+                if (now - lastDiagMs > 1500 && decoder.why != null && decoder.why.length() > 0) {
+                    lastDiagMs = now;
+                    setStatus("正在找屏幕帧…（最近一次未识别原因：" + decoder.why + "）\n提示：让白框占满画面、对焦清楚；可用下方“变焦”放大、“锁定曝光/对焦”防止亮度闪动。");
                 }
             }
         } catch (Exception ignored) {

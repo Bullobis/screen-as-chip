@@ -38,6 +38,11 @@ public final class CamDecoder {
     /** H: 盒子坐标 (u,v) -> 相机像素 (x,y)。 */
     private double m00, m01, m02, m10, m11, m12, m20, m21;
 
+    /** v1.7 诊断：上一次 decode() 返回 null 的原因（成功时为空串）。便于在界面上告诉用户卡在哪一步。 */
+    public String why = "";
+    /** 上一次成功同步到的帧号/总帧数（未同步为 -1）。 */
+    public int lastIdx = -1, lastN = -1;
+
     public static int otsu(int[] hist) {
         long total = 0;
         double sum = 0;
@@ -145,6 +150,9 @@ public final class CamDecoder {
         this.y = yPlane;
         this.w = width;
         this.h = height;
+        why = "";
+        lastIdx = -1;
+        lastN = -1;
         final int nPix = w * h;
 
         // 1) Otsu 阈值（抽样统计）
@@ -163,7 +171,10 @@ public final class CamDecoder {
             mask[i] = b;
             if (b) cnt++;
         }
-        if (cnt < 0.02 * nPix || cnt > 0.96 * nPix) return null;
+        if (cnt < 0.02 * nPix || cnt > 0.96 * nPix) {
+            why = "画面亮区占比异常（" + (cnt * 100 / Math.max(1, nPix)) + "%）：白框没完整入画，或环境太暗/太亮";
+            return null;
+        }
         int cap = Math.max(4096, (int) (8.0 * Math.sqrt(cnt)));
         if (bx == null || bx.length < cap) {
             bx = new int[cap];
@@ -188,7 +199,10 @@ public final class CamDecoder {
                 }
             }
         }
-        if (nb < 200) return null;
+        if (nb < 200) {
+            why = "找不到白色定位框的边界（画面太糊、白框太小或被遮挡）";
+            return null;
+        }
 
         // 3) 粗四角：边界点里 x+y / x−y 的极值
         int tlI = 0, trI = 0, brI = 0, blI = 0;
@@ -210,7 +224,10 @@ public final class CamDecoder {
             double ax = qx[a], ay = qy[a];
             double ex = qx[b] - ax, ey = qy[b] - ay;
             double L = Math.hypot(ex, ey);
-            if (L < 30) return null;
+            if (L < 30) {
+                why = "白框某条边太短（白框没拍全或太小）";
+                return null;
+            }
             ex /= L;
             ey /= L;
             double sxx = 0, sxy = 0, syy = 0, mx = 0, my = 0;
@@ -227,7 +244,10 @@ public final class CamDecoder {
                 syy += ry * ry;
                 k++;
             }
-            if (k < 30) return null;
+            if (k < 30) {
+                why = "白框边线拟合失败（边界点不足，画面糊或干扰亮斑太多）";
+                return null;
+            }
             mx /= k;
             my /= k;
             double cxx = sxx / k - mx * mx, cxy = sxy / k - mx * my, cyy = syy / k - my * my;
@@ -241,7 +261,10 @@ public final class CamDecoder {
         for (int i = 0; i < 4; i++) {
             int e1 = (i + 3) & 3, e2 = i;
             double det = ldx[e1] * (-ldy[e2]) - (-ldx[e2]) * ldy[e1];
-            if (Math.abs(det) < 1e-9) return null;
+            if (Math.abs(det) < 1e-9) {
+                why = "白框四角求交失败（相邻边几乎平行）";
+                return null;
+            }
             double rx = lpx[e2] - lpx[e1], ry = lpy[e2] - lpy[e1];
             double t = (rx * (-ldy[e2]) - (-ldx[e2]) * ry) / det;
             qx[i] = lpx[e1] + ldx[e1] * t;
@@ -250,17 +273,26 @@ public final class CamDecoder {
         // 外扩 0.5 px 到白框真实外边界
         double uhx = qx[1] - qx[0], uhy = qy[1] - qy[0];
         double lu = Math.hypot(uhx, uhy);
-        if (lu < 30) return null;
+        if (lu < 30) {
+            why = "白框太小（宽度不足 30 相机像素）";
+            return null;
+        }
         uhx /= lu;
         uhy /= lu;
         double uvx = qx[3] - qx[0], uvy = qy[3] - qy[0];
         double lv = Math.hypot(uvx, uvy);
-        if (lv < 30) return null;
+        if (lv < 30) {
+            why = "白框太小（高度不足 30 相机像素）";
+            return null;
+        }
         uvx /= lv;
         uvy /= lv;
         double bw = 0.5 * (Math.hypot(qx[1] - qx[0], qy[1] - qy[0]) + Math.hypot(qx[2] - qx[3], qy[2] - qy[3])) + 1.0;
         double bh = 0.5 * (Math.hypot(qx[3] - qx[0], qy[3] - qy[0]) + Math.hypot(qx[2] - qx[1], qy[2] - qy[1])) + 1.0;
-        if (bw < 120 || bh < 60 || bw > 20000) return null;
+        if (bw < 120 || bh < 60 || bw > 20000) {
+            why = "白框尺寸异常（" + (int) bw + "×" + (int) bh + " px）：太小或没拍全";
+            return null;
+        }
         double[] px = new double[4], py = new double[4];
         px[0] = qx[0] - 0.5 * uhx - 0.5 * uvx;
         py[0] = qy[0] - 0.5 * uhy - 0.5 * uvy;
@@ -270,7 +302,10 @@ public final class CamDecoder {
         py[2] = qy[2] + 0.5 * uhy + 0.5 * uvy;
         px[3] = qx[3] - 0.5 * uhx + 0.5 * uvx;
         py[3] = qy[3] - 0.5 * uhy + 0.5 * uvy;
-        if (!setHomography(bw, bh, px, py)) return null;
+        if (!setHomography(bw, bh, px, py)) {
+            why = "透视拉正（单应性）求解失败：四角定位不可靠";
+            return null;
+        }
 
         // 5) 盲同步
         int cols = -1, rows = -1, idx = -1, n = -1, len = -1, crc = 0;
@@ -313,7 +348,12 @@ public final class CamDecoder {
             pyr = bh / (rows + 20.0);
             break;
         }
-        if (cols < 0) return null;
+        if (cols < 0) {
+            why = "帧头盲同步失败：网格像素没拍清（压缩太糊/距离太远/失焦），或白框没有占满画面";
+            return null;
+        }
+        lastIdx = idx;
+        lastN = n;
 
         // 6) 逐格采样（5 点十字均值）
         int nCell = rows * cols;
@@ -388,7 +428,10 @@ public final class CamDecoder {
         }
         CRC32 cc32 = new CRC32();
         cc32.update(data, 0, data.length);
-        if ((int) cc32.getValue() != crc) return null;
+        if ((int) cc32.getValue() != crc) {
+            why = "帧 " + (idx + 1) + "/" + n + " 的载荷 CRC 校验失败（画面模糊、抖动或视频压缩过度）";
+            return null;
+        }
         return new Frame(idx, n, data);
     }
 }

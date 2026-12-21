@@ -4,7 +4,9 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
+import android.media.ExifInterface;
 import android.media.Image;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
@@ -22,6 +24,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
@@ -630,7 +633,10 @@ public final class VideoIo {
 
     /**
      * 从一个视频文件（本地 Uri）里解析出屏幕帧并还原文件。
-     * stepMs：取样步长（默认 100 ms；每张屏幕帧在视频里停留 ≥ 200 ms 即可保证至少被取到一次）。
+     * stepMs：标准取样步长（默认 100 ms）。v1.7 起采用「粗扫 → 标准 → 细扫」三段：
+     *   先按 max(stepMs,200) ms 粗扫（自己导出的视频每帧停留 ≥200 ms，粗扫必中），收齐即结束，取样次数约省一半；
+     *   没收齐再按 stepMs 重扫；仍缺帧再按 50 ms 细扫一次（只对疑似持帧很短的拍屏视频有用）。
+     * 每一帧解不出时记录 CamDecoder.why，最终如实写进结果消息（v1.7 诊断）。
      */
     public static ImportResult importVideo(Context ctx, Uri uri, int stepMs, Progress cb) {
         ImportResult res = new ImportResult();
@@ -655,55 +661,67 @@ public final class VideoIo {
             CamDecoder dec = new CamDecoder();
             TreeMap<Integer, byte[]> frames = new TreeMap<>();
             int nFrames = -1;
-            long lastFp = 0;
-            boolean hasLast = false;
-            for (long t = 0; t <= durMs; t += stepMs) {
-                Bitmap bmp = null, cur = null;
-                try {
-                    bmp = r.getFrameAtTime(t * 1000L, MediaMetadataRetriever.OPTION_CLOSEST);
-                } catch (Exception ignored) {
-                }
-                if (bmp == null) continue;
-                res.samples++;
-                try {
-                    cur = bmp;
-                    if (rot == 90 || rot == 180 || rot == 270) {
-                        cur = rotateBitmap(bmp, rot);              // 视频带旋转元数据：转回屏幕本来的方向再解码
+            String lastWhy = "";
+            final int[] passes = {Math.max(stepMs, 200), stepMs, 50};
+            boolean complete = false;
+            for (int pi = 0; pi < passes.length && !complete; pi++) {
+                int step = passes[pi];
+                if (pi == 2 && !(nFrames > 0 && frames.size() < nFrames)) break;   // 只有“已识别但缺帧”才值得 50 ms 细扫
+                final int passNo = pi + 1;
+                long lastFp = 0;
+                boolean hasLast = false;
+                for (long t = 0; t <= durMs && !complete; t += step) {
+                    Bitmap bmp = null, cur = null;
+                    try {
+                        bmp = r.getFrameAtTime(t * 1000L, MediaMetadataRetriever.OPTION_CLOSEST);
+                    } catch (Exception ignored) {
                     }
-                    int bw = cur.getWidth(), bh = cur.getHeight();
-                    int[] pix = new int[bw * bh];
-                    cur.getPixels(pix, 0, bw, 0, 0, bw, bh);
-                    byte[] gray = new byte[bw * bh];
-                    for (int i = 0; i < pix.length; i++) {
-                        int c = pix[i];
-                        gray[i] = (byte) ((((c >> 16) & 0xff) * 77 + ((c >> 8) & 0xff) * 150 + (c & 255) * 29) >> 8);
-                    }
-                    long fp = fingerprint(gray);
-                    if (!hasLast || fp != lastFp) {
-                        hasLast = true;
-                        lastFp = fp;
-                        res.distinct++;
-                        CamDecoder.Frame f = null;
-                        try {
-                            f = dec.decode(gray, bw, bh);
-                        } catch (Exception ignored) {
+                    if (bmp == null) continue;
+                    res.samples++;
+                    try {
+                        cur = bmp;
+                        if (rot == 90 || rot == 180 || rot == 270) {
+                            cur = rotateBitmap(bmp, rot);              // 视频带旋转元数据：转回屏幕本来的方向再解码
                         }
-                        if (f != null) {
-                            res.decodedFrames++;
-                            if (!frames.containsKey(f.idx)) frames.put(f.idx, f.coded);
-                            nFrames = f.n;
+                        int bw = cur.getWidth(), bh = cur.getHeight();
+                        int[] pix = new int[bw * bh];
+                        cur.getPixels(pix, 0, bw, 0, 0, bw, bh);
+                        byte[] gray = new byte[bw * bh];
+                        for (int i = 0; i < pix.length; i++) {
+                            int c = pix[i];
+                            gray[i] = (byte) ((((c >> 16) & 0xff) * 77 + ((c >> 8) & 0xff) * 150 + (c & 255) * 29) >> 8);
                         }
+                        long fp = fingerprint(gray);
+                        if (!hasLast || fp != lastFp) {
+                            hasLast = true;
+                            lastFp = fp;
+                            res.distinct++;
+                            CamDecoder.Frame f = null;
+                            try {
+                                f = dec.decode(gray, bw, bh);
+                            } catch (Exception ignored) {
+                            }
+                            if (f != null) {
+                                res.decodedFrames++;
+                                if (!frames.containsKey(f.idx)) frames.put(f.idx, f.coded);
+                                nFrames = f.n;
+                                complete = frames.size() >= nFrames;
+                            } else if (dec.why != null && dec.why.length() > 0) {
+                                lastWhy = dec.why;
+                            }
+                        }
+                    } finally {
+                        if (cur != null && cur != bmp) cur.recycle();
+                        bmp.recycle();
                     }
-                } finally {
-                    if (cur != null && cur != bmp) cur.recycle();
-                    bmp.recycle();
+                    if (cb != null) {
+                        cb.onProgress("解析视频（第 " + passNo + " 遍，步长 " + step + " ms）"
+                                + String.format(Locale.US, " %.1f", t / 1000.0) + " / "
+                                + String.format(Locale.US, "%.1f", durMs / 1000.0) + " s · 已取 " + res.samples + " 帧 "
+                                + (nFrames > 0 ? "· 已解出 " + frames.size() + "/" + nFrames + " 帧" : "· 尚未识别到屏幕帧"));
+                    }
                 }
-                if (cb != null) {
-                    cb.onProgress("解析视频 " + String.format(Locale.US, "%.1f", t / 1000.0) + " / "
-                            + String.format(Locale.US, "%.1f", durMs / 1000.0) + " s · 已取 " + res.samples + " 帧 "
-                            + (nFrames > 0 ? "· 已解出 " + frames.size() + "/" + nFrames + " 帧" : "· 尚未识别到屏幕帧"));
-                }
-                if (nFrames > 0 && frames.size() >= nFrames) break;
+                if (!complete && nFrames < 0 && pi >= 1) break;        // 标准步长仍一帧都没识别到：不再做 50 ms 细扫
             }
             res.videoFrames = res.samples;
             res.nFrames = nFrames;
@@ -724,18 +742,123 @@ public final class VideoIo {
                                 + (Build.VERSION.SDK_INT < 29 ? "\n（Android 7~9 需要存储权限才能写入公共目录）" : "");
                     }
                 } else {
-                    res.message = "收齐了 " + nFrames + " 帧，但 RS 纠错后拼装/SHA-256 校验失败（视频压缩过狠或丢帧）";
+                    res.message = "收齐了 " + nFrames + " 帧，但 RS 纠错后拼装/SHA-256 校验失败（视频压缩过狠或丢帧）。\n"
+                            + diagLine(lastWhy, res)
+                            + "\n建议：换 4~8 px 格重新导出（每帧停留≥300 ms、码率更足），或把原视频直接发给对方而不是经微信等二次压缩。";
                 }
             } else if (nFrames > 0) {
-                res.message = "视频里只解析出 " + frames.size() + " / " + nFrames + " 帧（缺帧：视频被截断、每帧停留太短，或压缩太糊）。\n可把取样步长调小重试，或导出时提高码率/每帧多停留几次。";
+                res.message = "视频里只解析出 " + frames.size() + " / " + nFrames + " 帧（缺帧）。\n"
+                        + diagLine(lastWhy, res)
+                        + "\n建议：导出时每帧多停留几次（≥300 ms），视频别被截断；或改用 4 px 格重新导出。";
             } else {
-                res.message = "这段视频里没有识别到屏幕帧（白框没拍全/太小，或不是 ScreenChip 导出的视频）。\nApp 导出的 MP4、对屏幕的录屏、相机拍的屏幕视频都可以导入解析。";
+                res.message = "这段视频里没有识别到屏幕帧。\n"
+                        + diagLine(lastWhy, res)
+                        + "\nApp 导出的 MP4、对全屏播放的录屏、相机拍的屏幕视频都可以导入解析；请确保白框四边完整入画、画面清晰、顺序横屏（不要套滤镜/转码）。";
             }
         } catch (Exception e) {
             res.message = "读取视频失败：" + e;
         } finally {
             try {
                 r.release();
+            } catch (Exception ignored) {
+            }
+        }
+        return res;
+    }
+
+    private static String diagLine(String why, ImportResult res) {
+        if (why == null || why.length() == 0) {
+            return "· 诊断：取样到的画面都没能通过解码（未拿到具体失败原因）。";
+        }
+        return "· 诊断：最后一次未解出的原因 → " + why + "（本次共取样 " + res.samples + " 帧，去重后解码 " + res.distinct + " 次）";
+    }
+
+    /** 从图片（相册选一张屏幕照片/截图）解析屏幕帧；仅当该文件只有 1 帧时可直接还原。 */
+    public static ImportResult importImage(Context ctx, Uri uri, Progress cb) {
+        ImportResult res = new ImportResult();
+        Bitmap bmp = null, cur = null;
+        try {
+            int rot = 0;
+            try {
+                InputStream in0 = ctx.getContentResolver().openInputStream(uri);
+                if (in0 != null) {
+                    ExifInterface ex = new ExifInterface(in0);
+                    int o = ex.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+                    if (o == ExifInterface.ORIENTATION_ROTATE_90) rot = 90;
+                    else if (o == ExifInterface.ORIENTATION_ROTATE_180) rot = 180;
+                    else if (o == ExifInterface.ORIENTATION_ROTATE_270) rot = 270;
+                    in0.close();
+                }
+            } catch (Exception ignored) {
+            }
+            try {
+                InputStream in = ctx.getContentResolver().openInputStream(uri);
+                if (in == null) {
+                    res.message = "打不开这张图片。";
+                    return res;
+                }
+                bmp = BitmapFactory.decodeStream(in);
+                in.close();
+            } catch (OutOfMemoryError oom) {
+                res.message = "图片太大，内存不足，无法解析（请用未裁剪的原图或直接导出视频再解析）。";
+                return res;
+            }
+            if (bmp == null) {
+                res.message = "不是可识别的图片格式（HEIF 等旧系统不支持的格式请先转成 PNG/JPEG）。";
+                return res;
+            }
+            res.samples = 1;
+            res.distinct = 1;
+            cur = bmp;
+            if (rot == 90 || rot == 180 || rot == 270) cur = rotateBitmap(bmp, rot);
+            int bw = cur.getWidth(), bh = cur.getHeight();
+            int[] pix = new int[bw * bh];
+            cur.getPixels(pix, 0, bw, 0, 0, bw, bh);
+            byte[] gray = new byte[bw * bh];
+            for (int i = 0; i < pix.length; i++) {
+                int c = pix[i];
+                gray[i] = (byte) ((((c >> 16) & 0xff) * 77 + ((c >> 8) & 0xff) * 150 + (c & 255) * 29) >> 8);
+            }
+            if (cb != null) cb.onProgress("图片 " + bw + "×" + bh + " px，正在定位白框并解码…");
+            CamDecoder dec = new CamDecoder();
+            CamDecoder.Frame f = dec.decode(gray, bw, bh);
+            if (f != null) {
+                res.decodedFrames = 1;
+                res.nFrames = f.n;
+                if (f.n == 1) {
+                    TreeMap<Integer, byte[]> fr = new TreeMap<>();
+                    fr.put(f.idx, f.coded);
+                    FrameCodec.Manifest m = FrameCodec.assemble(fr);
+                    if (m != null) {
+                        res.manifest = m;
+                        res.saved = saveManifest(ctx, m);
+                        res.published = publishFile(ctx, m.name, m.data);
+                        res.ok = true;
+                        String head = "✓ 图片解析完成：1 帧 → " + m.name + "（" + m.data.length + " 字节），SHA-256 校验通过";
+                        if (res.published.ok) {
+                            res.message = head + "\n→ 已保存到 " + res.published.kind + "：" + res.published.relativePath
+                                    + "\n（点下方“分享 / 发送”可直接发给别的 App）";
+                        } else {
+                            res.message = head + "\n⚠ 未能写入公共目录（相册/下载），只留在应用目录："
+                                    + (res.saved != null ? res.saved.getAbsolutePath() : "写文件失败");
+                        }
+                    } else {
+                        res.message = "解出 1 帧，但清单拼装/SHA-256 校验失败（RS 纠错后仍不一致）。";
+                    }
+                } else {
+                    res.message = "这张图是整份文件的第 " + (f.idx + 1) + " / " + f.n + " 帧（CRC 已通过），单张图还原不出完整文件。\n"
+                            + "请用「从视频文件解析」导入包含全部 " + f.n + " 帧的视频；或继续把其余帧的图片一起提供（当前仅支持视频多帧拼装）。";
+                }
+            } else {
+                res.message = "这张图片里没有识别出屏幕帧。\n· 诊断：" + dec.why
+                        + "\n建议：选 App 全屏播放时的无损截图，或相机正对屏幕拍的照片（白框四边完整、对焦清晰、不要裁掉边框）。";
+            }
+        } catch (Exception e) {
+            res.message = "解析图片失败：" + e;
+        } finally {
+            try {
+                if (cur != null && cur != bmp) cur.recycle();
+                if (bmp != null) bmp.recycle();
             } catch (Exception ignored) {
             }
         }

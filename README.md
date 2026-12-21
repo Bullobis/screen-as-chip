@@ -4,7 +4,7 @@
 
 **这是什么**：一个把“手机屏幕当芯片用——每个 LED 像素 = 1 bit 存储 / 运算”从头到尾跑通并留下可复现数据的开源项目：物理概念核对 → 真实帧缓冲逐位回环 → 相机通道建模 → 屏幕闭环加法器 → 手机录像接收 → 可直接安装的 Android App（`ScreenChip`，含 Camera2 相机扫屏解码）。
 
-- **直接下载 APK**：[`dist/ScreenChip-v1.6.apk`](dist/ScreenChip-v1.6.apk)（约 66 KB，Android 7.0+，自签调试证书，纯离线，仅「接收」页需相机权限）——v1.2 视频导出/导入解析（§8.8）；v1.3 **选文件自动 DEFLATE 压缩 + 自动降格**（§8.9）；v1.4 导出视频**发布到系统相册**（§8.8 末）；v1.5 **解析还原出的文件发布到相册/下载 + 分享按钮**（§8.10）；v1.6 **文字页也能导出**（MP4 存相册 / note.txt 存下载，§8.11）
+- **直接下载 APK**：[`dist/ScreenChip-v1.7.apk`](dist/ScreenChip-v1.7.apk)（约 74 KB，Android 7.0+，自签调试证书，纯离线，仅「接收」页需相机权限）——v1.2 视频导出/导入解析（§8.8）；v1.3 **选文件自动 DEFLATE 压缩 + 自动降格**（§8.9）；v1.4 导出视频**发布到系统相册**（§8.8 末）；v1.5 **解析还原出的文件发布到相册/下载 + 分享按钮**（§8.10）；v1.6 **文字页也能导出**（MP4 存相册 / note.txt 存下载，§8.11）；v1.7 **全部体验优化**：解析失败诊断、本机自检、从图片解析、记住设置、导出重复次数+分享、解析提速、相机变焦/锁定/震动（§8.12）
 - **复现全部实验**：见 [§12 复现](#12-复现)；**构建 APK**：见 [§8.5](#85-apk-里到底装了什么--怎么构建)
 - **许可**：[MIT](LICENSE)
 
@@ -185,7 +185,7 @@
 
 ## 8. Android APK：ScreenChip —— 可以直接装进手机来编“事情”
 
-第二轮交的是 HTML 页 + Python 脚本；这一轮把它做成一个**能直接安装的 Android App**：`dist/ScreenChip-v1.6.apk`（minSdk 24 / Android 7.0+，targetSdk 34，APK Signature Scheme v2+v3 签名，**零第三方依赖、纯离线**；仅「接收」页的相机解码需要相机权限）。
+第二轮交的是 HTML 页 + Python 脚本；这一轮把它做成一个**能直接安装的 Android App**：`dist/ScreenChip-v1.7.apk`（minSdk 24 / Android 7.0+，targetSdk 34，APK Signature Scheme v2+v3 签名，**零第三方依赖、纯离线**；仅「接收」页的相机解码需要相机权限）。
 
 > v1.1 相比 v1.0 多了两件事：① 格子最小到 **1 px**（每个屏幕 LED 都是 1 bit，“把所有的 LED 灯都用上”）；② App **内置相机解码**（「接收」页，Camera2 + 纯 Java 解码器，不用再靠电脑跑 Python）。
 >
@@ -261,9 +261,9 @@ APK 里没有用任何第三方库：`RS.java` 手写 GF(2⁸)（本原多项式
 ### 8.5 APK 里到底装了什么 & 怎么构建
 
 ```
-dist/ScreenChip-v1.6.apk  (66,027 B；解压后 109,955 B)
-├─ AndroidManifest.xml      screenOrientation=sensorLandscape, minSdk 24, targetSdk 34, v1.6 / versionCode 7,
-│                           CAMERA 权限（仅「接收」页）+ WRITE_EXTERNAL_STORAGE（仅 Android 7~9，maxSdkVersion=28，发布视频到相册）
+dist/ScreenChip-v1.7.apk  (74,220 B；解压后 130,547 B)
+├─ AndroidManifest.xml      screenOrientation=sensorLandscape, minSdk 24, targetSdk 34, v1.7 / versionCode 8,
+│                           CAMERA（仅「接收」页）+ VIBRATE（仅相机解码页收到新帧震动反馈）+ WRITE_EXTERNAL_STORAGE（仅 Android 7~9，maxSdkVersion=28，写公共目录）
 ├─ classes.dex              com.screenchip.app: MainActivity / PixelView / AdderView / FrameCodec / RS
 │                            + CamActivity / CamDecoder（v1.1，相机解码）
 │                            + VideoIo（v1.2，MP4 导出 / 视频导入解析 / v1.4 发布到 MediaStore 相册 / v1.5 publishFile 发布还原文件 + 分享）
@@ -429,6 +429,17 @@ v1.0 的格子最小 4 px（1 bit 占 16 个像素）。v1.1 放开到 **c=1 / 2
 - 导出进度与结果显示在文字页自己的状态栏（原来固定写在文件页的 `fileInfo`，在文字页看不到）；文件页/文字页两个导出按钮在导出期间同时禁用。
 - **未在真机验证**：只过了 javac+d8 编译与 dexdump 检查（`prepareText`、`textExportBtn` 已在 dex 中），无真机/模拟器。
 
+
+### 8.12 v1.7 体验优化（诊断 / 自检 / 图片解析 / 记住设置 / 导出选项 / 提速 / 相机工具）
+
+1. **解析失败诊断（`CamDecoder.why`）**：解码器每一步 `return null` 前都记录原因——亮区占比异常、找不到白框边界、白框边太短/太小、边线拟合失败、四角求交失败、白框尺寸异常、透视拉正失败、帧头盲同步失败、某帧载荷 CRC 失败。视频解析失败时消息里带「诊断：最后一次未解出的原因 → …」；图片解析失败同样；相机页在还没收到任何帧时每 1.5 s 把最近原因写到状态栏。桌面 JVM 测试：纯白图 → `画面亮区占比异常（100%）`；纯黑图 → `0%`；随机噪声 → `帧头盲同步失败…`。
+2. **本机自检（「接收」页）**：不经过相机/相册——把当前待发送文件（没选就用内置样例文字）`encodeAuto` → 逐帧 `renderFrame` → 转灰度 → 同一份 `CamDecoder.decode` → `assemble` → 比对字节与 SHA-256；逐帧列出 ✓/✗、失败原因、编码/解码耗时。桌面用同一份 Java 源码跑过：2400×1050，cell=1/2/4/8 各 1 帧全部通过（解码 42~525 ms/帧），40 KB 随机数据 cell=4 → 3 帧全部通过并还原一致。
+3. **从图片解析（「接收」页）**：`VideoIo.importImage` 解码位图（含 EXIF 旋转校正）→ CamDecoder；单帧文件直接 `assemble` + `publishFile` 发布到相册/下载；多帧文件提示这是第几帧/共几帧。适用于全屏无损截图或拍屏照片（单帧）。**未在真机验证**，且截图上方含 30 dp 状态条文字可能干扰白框定位，属尽力而为。
+4. **记住设置**：`SharedPreferences("screenchip")` 保存格子边长 `cell`、每帧停留 `hold`、位数 `bits`、导出重复 `repeat`，启动时读回并校验合法性。
+5. **导出选项 + 导出后分享**：文件页新增「导出 MP4 每帧重复：2 次（200 ms）/ 3 次（300 ms）」；导出成功后若拿到 `content://` 相册 Uri，文件页/文字页出现「分享 / 发送导出的 MP4 ↗」按钮。
+6. **视频解析提速（`VideoIo.importVideo`）**：三段取样——先 200 ms 粗扫（自己导出的视频每帧停留 ≥200 ms 必中，收齐立即结束，取样约省一半）→ 未收齐按 100 ms 标准步长重扫 → 若已识别但缺帧再 50 ms 细扫；若标准步长仍一帧都没识别到则不再细扫。**未在真机验证**（逻辑与原 100 ms 单遍扫描等价，仅遍数与步长变化）。
+7. **相机解码体验（CamActivity）**：变焦 1×/2×/3×（`SCALER_CROP_REGION`，API 21+ 通用）；「锁定曝光/对焦」切换 `CONTROL_AE_LOCK` 与 `CONTROL_AF_MODE_OFF`（若设备不支持则保持连续对焦）；每收到新帧 `vibrate(45)`（新增 `VIBRATE` 普通权限，无需用户授权）。**未在真机验证**，变焦在部分机型上可能改变预览比例。
+
 ---
 
 ## 9. 体积 / 面密度：到底能装多少
@@ -496,7 +507,7 @@ python3 src/phone_receiver.py results/phone_recording.mp4 -o recovered
 python3 src/phone_receiver.py results/link_photo.jpg -o recovered
 python3 src/phone_receiver.py results/apk_photo_1frame_2400x1080_c8.jpg -o recovered
 # —— APK（Android App，可装进手机） ——
-ANDROID_SDK=/path/to/android-sdk bash android/build_apk.sh   # aapt2 + javac + d8 + zipalign + apksigner -> dist/ScreenChip-v1.6.apk
+ANDROID_SDK=/path/to/android-sdk bash android/build_apk.sh   # aapt2 + javac + d8 + zipalign + apksigner -> dist/ScreenChip-v1.7.apk
 python3 src/test_manifest_compat.py  # 8.9 SC1/SC2 压缩清单 Java<->Python 兼容 + 像素帧回环 -> results/compression.json
 python3 src/exp_video_export.py    # 8.8 视频导出/导入解析：1920×1080 H.264 MP4 各码率各格子 -> results/video_export.json
 python3 src/exp_pixel1.py        # 8.6 全像素 c=1/2 容量与光学边界 → results/pixel1.json + fig_pixel1.png
